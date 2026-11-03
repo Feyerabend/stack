@@ -42,6 +42,8 @@ EXTENDED: dict[str, str] = {
                  "PROVE rung to touch the runtime, because a measure/refinement is "
                  "ghost but `min`/`max` are real functions the program calls: arity, "
                  "the two-argument dispatch, and the VBuiltin table entries",
+    "cek.c":     "the same `min`/`max` builtins in the C runtime, so that "
+                 "cek.py and cek.c stay twins: arity, dispatch, top-level bindings",
 }
 
 # Modules that exist only in the fork: name -> why.
