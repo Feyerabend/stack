@@ -172,6 +172,7 @@ NodeRef term_to_node(Heap *h, Arena *a, Term *t, NodeRef env) {
         h->nodes[r].ch[1] = mk_thunk(h, t->truncrec_t.ty_b,  env);
         h->nodes[r].ch[2] = mk_thunk(h, t->truncrec_t.func,  env);
         h->nodes[r].ch[3] = mk_thunk(h, t->truncrec_t.scrut, env);
+        h->nodes[r].ch[4] = mk_thunk(h, t->truncrec_t.prop,  env);
         return r;
     }
     case TM_CIRCREC: {
@@ -725,6 +726,7 @@ void nf(Heap *h, Arena *a, NodeRef root) {
     case ND_S1REC:
     case ND_TRUNCREC:
     case ND_CASESPLIT:
+        if (h->nodes[r].tag == ND_TRUNCREC) nf(h, a, h->nodes[r].ch[4]);
         nf(h, a, h->nodes[r].ch[0]);
         nf(h, a, h->nodes[r].ch[1]);
         nf(h, a, h->nodes[r].ch[2]);

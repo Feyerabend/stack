@@ -22,7 +22,8 @@ Val  *nbe_vwrec    (Arena *a, Val *motive, Val *step,  Val *w);
 Val  *nbe_vabort   (Arena *a, Val *motive, Val *e);
 Val  *nbe_vunitrec (Arena *a, Val *motive, Val *base, Val *s);
 Val  *nbe_vcase    (Arena *a, Val *motive, Val *lcase, Val *rcase, Val *s);
-Val  *nbe_vtruncret(Arena *a, Val *ty_a,  Val *ty_b,  Val *func,  Val *t);
+Val  *nbe_vtruncret(Arena *a, Val *ty_a,  Val *ty_b,  Val *prop, Val *func,
+                    Val *t);
 Val  *nbe_vcircrec (Arena *a, Val *motive, Val *base_case, Val *loop_case, Val *s);
 Val  *nbe_vindrec  (Arena *a, int fam_idx, Val *motive, Val **cases, Val *scrut);
 Term *nbe_quote(Arena *a, int   depth, Val  *v);

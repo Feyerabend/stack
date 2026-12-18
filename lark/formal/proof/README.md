@@ -120,6 +120,26 @@ id _ true    -- A inferred as Bool
 
 
 
+### What the kernel refuses
+
+A proof checker is only useful if `Empty` has no closed proof. Three rules in
+`lcore` exist for that reason:
+
+- *No general recursion.* `(fix (\x. x) : Empty)` would prove anything, so `fix`
+  is available in `llang` only.
+- *Truncation eliminates into propositions.* `truncrec A B h f t` needs
+  `h : Π(x : B). Π(y : B). Id B x y`. Without it, `squash` would make `true`
+  equal to `false`. For example, with the target `trunc Nat`:
+  `truncrec Nat (trunc Nat) (squash Nat) (\x. trint Nat (succ x)) (trint Nat zero)`.
+- *Constructor arguments are small.* A family lives in `Type`, so each constructor
+  argument must have a type in `Type` too. `data V where mk : Π(A : Type). (A → V) → V`
+  is refused, because it leads to Russell's paradox. Uniform parameters, as in
+  `data Vec (A : Type) …`, are exempt.
+
+The last section of `./lcore --test` checks these refusals.
+
+
+
 ### How to read the code
 
 The code is structured so that every type-theoretic concept maps to a
@@ -255,7 +275,7 @@ cutoff 0 passed `g` as `there`'s first argument where the inner
 variable's context `ext t g` is required, producing an ill-typed value
 the kernel never re-checks (primitive outputs are trusted).  The
 kernel's own type checker rejects the term the primitive built.  The C
-code is fixed (all 339 kernel self-tests pass), but the structural
+code is fixed (all 346 kernel self-tests pass), but the structural
 lesson stands: every earlier proof run that weakened a variable
 manipulated ill-typed evidence, and only discharging the primitive —
 forcing an independent, fully-checked implementation to exist — made

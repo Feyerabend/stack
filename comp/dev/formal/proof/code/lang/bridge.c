@@ -245,12 +245,14 @@ static Term *node_to_term_ctx(Heap *h, NodeRef r, Arena *a, SentCtx *ctx) {
     case ND_TRUNCREC: {
         NodeRef c0 = h->nodes[r].ch[0], c1 = h->nodes[r].ch[1];
         NodeRef c2 = h->nodes[r].ch[2], c3 = h->nodes[r].ch[3];
+        NodeRef c4 = h->nodes[r].ch[4];
         Term *ty_a  = node_to_term_ctx(h, c0, a, ctx);
         Term *ty_b  = node_to_term_ctx(h, c1, a, ctx);
         Term *func  = node_to_term_ctx(h, c2, a, ctx);
         Term *scrut = node_to_term_ctx(h, c3, a, ctx);
-        return (ty_a && ty_b && func && scrut)
-               ? tm_truncrec(a, ty_a, ty_b, func, scrut) : NULL;
+        Term *prop  = node_to_term_ctx(h, c4, a, ctx);
+        return (ty_a && ty_b && prop && func && scrut)
+               ? tm_truncrec(a, ty_a, ty_b, prop, func, scrut) : NULL;
     }
     case ND_CASESPLIT: {
         NodeRef c0 = h->nodes[r].ch[0], c1 = h->nodes[r].ch[1];

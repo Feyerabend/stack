@@ -103,7 +103,7 @@ make adversary  # generate adversarial programs and try to fool the checker
 make solver     # fuzz the from-scratch solver against brute force
 
 # the soundness proof (builds the C kernel)
-make selftest   # the kernel's own 339 cases
+make selftest   # the kernel's own 346 cases
 make proofs     # CHECK THE SOUNDNESS PROOF for Lark
 make test       # prove + selftest + proofs
 ```
@@ -111,8 +111,8 @@ make test       # prove + selftest + proofs
 `make proofs` builds the checker and feeds it the four `lark-formal/` files as a
 single development, in dependency order — each one uses what the ones before it
 defined. It takes seconds. If any definition fails to check, it says so and exits
-non-zero: `lcore` is a REPL and exits 0 either way, so a proof that does not check
-must not be allowed to pass quietly.
+non-zero: `lcore` keeps reading after an error and exits 1 at the end, so a proof
+that does not check cannot pass quietly.
 
 `make pdf` typesets the written account (`lark-formal.tex`), and `make llang`
 builds the surface language that sits on top of the kernel.

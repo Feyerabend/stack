@@ -5,6 +5,7 @@
 #include "parse.h"
 #include "defs.h"
 #include "eval.h"
+#include "check.h"
 
 /* -- Name context (for de Bruijn conversion) */
 
@@ -211,6 +212,11 @@ static Term *parse_atom(Parser *p, NameCtx *ctx) {
             return tm_natrec(p->arena, mot, base, step, scr);
         }
         if (strcmp(name, "fix") == 0) {
+            if (!core_allow_fix) {
+                fprintf(stderr, "parse error: 'fix' (general recursion) is not "
+                                "part of the proof kernel — llang only\n");
+                return NULL;
+            }
             Term *body = parse_atom(p, ctx); if (!body) return NULL;
             return tm_fix(p->arena, body);
         }
@@ -289,9 +295,10 @@ static Term *parse_atom(Parser *p, NameCtx *ctx) {
         if (strcmp(name, "truncrec") == 0) {
             Term *ty_a = parse_atom(p, ctx); if (!ty_a) return NULL;
             Term *ty_b = parse_atom(p, ctx); if (!ty_b) return NULL;
+            Term *prop  = parse_atom(p, ctx); if (!prop)  return NULL;
             Term *func  = parse_atom(p, ctx); if (!func)  return NULL;
             Term *scr   = parse_atom(p, ctx); if (!scr)   return NULL;
-            return tm_truncrec(p->arena, ty_a, ty_b, func, scr);
+            return tm_truncrec(p->arena, ty_a, ty_b, prop, func, scr);
         }
         /* Circle S¹ */
         if (strcmp(name, "S1") == 0)   return tm_circle(p->arena);
@@ -629,6 +636,7 @@ static int term_not_occurs(int gidx, Term *t) {
                             term_not_occurs(gidx, t->wrec.scrut);
     case TM_TRUNCREC: return term_not_occurs(gidx, t->truncrec_t.ty_a)  &&
                              term_not_occurs(gidx, t->truncrec_t.ty_b)  &&
+                             term_not_occurs(gidx, t->truncrec_t.prop)  &&
                              term_not_occurs(gidx, t->truncrec_t.func)  &&
                              term_not_occurs(gidx, t->truncrec_t.scrut);
     case TM_CIRCREC: return term_not_occurs(gidx, t->circrec_t.motive)    &&
@@ -953,6 +961,7 @@ int parse_data(const char *src) {
             val_term  = tm_lam(perm, param_names[i], val_term);
             type_term = tm_pi(perm, param_names[i], param_types[i], type_term);
         }
+        if (!check_family_kind(perm, fam_name, type_term)) return -1;
         Val *type_val = nbe_eval(perm, NULL, type_term);
         Val *val_val  = nbe_eval(perm, NULL, val_term);
         int gidx = def_add(fam_name, type_val, val_val);
@@ -1096,6 +1105,8 @@ int parse_data(const char *src) {
             for (int j = n_params - 1; j >= 0; j--)
                 type_term = tm_pi(perm, param_names[j], param_types[j], type_term);
 
+            if (!check_ctor_type(perm, fam_name, ctor_names[i], type_term, n_params))
+                return -1;
             Val *type_val = nbe_eval(perm, NULL, type_term);
             Val *val_val  = nbe_eval(perm, NULL, val_term);
             int gidx = def_add(ctor_names[i], type_val, val_val);

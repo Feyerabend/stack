@@ -542,13 +542,14 @@ data IsVal : Π(t : Ty). Expr empty t → Type where ValInt : Π(n : Nat). IsVal
 -- computes to the SAME normal form, so the rebase is conservative here.
 :let wk0_agree_lit = (refl wk1 : Id (Expr (ext TBool empty) TInt) wk1 (wk0 TBool empty TInt (ELitInt empty (succ zero))))
 :i wk0_agree_lit
--- NOTE: wk0 SUPERSEDES rather than mirrors the kernel weaken on the Var case.
--- Front-insert (ins a zero g = ext a g) must send index 0 → index 1, i.e.
--- here empty TBool ↦ there (ext TBool empty) TBool TInt (here empty TBool).
--- wk0 gives exactly this; the kernel weaken prints a there-node carrying the
--- wrong sub-context (empty). We keep wk0's answer and check its own typing:
+-- The Var case. Front-insert (ins a zero g = ext a g) must send index 0 → index 1,
+-- i.e. here empty TBool ↦ there (ext TBool empty) TBool TInt (here empty TBool).
 :let wk0_var = (wk0 TInt (ext TBool empty) TBool (EVar (ext TBool empty) TBool (here empty TBool)) : Expr (ext TInt (ext TBool empty)) TBool)
 :i wk0_var
+-- The kernel primitive agrees. Its output is trusted, not re-checked, so this
+-- refl is what pins it to the fully checked wk0:
+:let wk0_agree_var = (refl wk0_var : Id (Expr (ext TInt (ext TBool empty)) TBool) wk0_var wk2)
+:i wk0_agree_var
 -- and under a binder (cutoff climbs to 1, exercising the ELam case):
 :let wk0_lam = (wk0 TInt empty (TFn TBool TBool) (ELam empty TBool TBool (EVar (ext TBool empty) TBool (here empty TBool))) : Expr (ext TInt empty) (TFn TBool TBool))
 :i wk0_lam

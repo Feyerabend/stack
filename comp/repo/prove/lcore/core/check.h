@@ -39,5 +39,21 @@ Val *infer(Arena *a, int depth, TCtx *tctx, Env *env, Term *t);
 int  check(Arena *a, int depth, TCtx *tctx, Env *env, Term *t, Val *ty);
 int  conv (Arena *a, int depth, Val  *u,    Val  *v);
 
+/*
+ * Validate the pieces of a data declaration (called by parse_data before the
+ * names are registered).  Families live in Type_0.
+ *
+ * check_family_kind: kind = Π params. Π indices. Type must be well-formed.
+ * check_ctor_type:   full = Π params. Π args. F …   must be well-formed, and
+ *   every argument type (parameters excepted) must itself live in Type_0.
+ *   Without the size condition  data V where mk : Π(A : Type). (A → V) → V
+ *   puts Type inside Type_0, and Russell's paradox follows.
+ *
+ * Both are closed terms.  Return 1 if accepted, 0 on error (already printed).
+ */
+int check_family_kind(Arena *a, const char *fam, Term *kind);
+int check_ctor_type  (Arena *a, const char *fam, const char *ctor,
+                      Term *full, int n_params);
+
 /* Quote v to a term and print it (requires arena for scratch allocation). */
 void val_print_tctx(Arena *a, Val *v, int depth, TCtx *tctx);

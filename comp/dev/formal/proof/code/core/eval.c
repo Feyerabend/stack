@@ -107,12 +107,14 @@ Val *nbe_vcircrec(Arena *a, Val *motive, Val *base_case, Val *loop_case, Val *s)
 
 /* ── Truncation eliminator
  *
- * β-rule: truncrec A B f (trint A a) ≡ f a
+ * β-rule: truncrec A B h f (trint A a) ≡ f a
+ * h : Π(x y : B). Id B x y plays no part in reduction; it is carried so a
+ * stuck truncrec can be quoted back to a well-typed term.
  * trint A a is a neutral with lvl=TRINT_CONST_LVL and spine [SP_APP a, SP_APP A].
  * (spine head = most recently applied = a; next = A)
  */
 
-Val *nbe_vtruncret(Arena *a, Val *ty_a, Val *ty_b, Val *func, Val *t) {
+Val *nbe_vtruncret(Arena *a, Val *ty_a, Val *ty_b, Val *prop, Val *func, Val *t) {
     if (t->tag == VL_NEUTRAL && t->neutral.lvl == TRINT_CONST_LVL) {
         Spine *sp = t->neutral.spine;
         if (sp && sp->kind == SP_APP &&
@@ -122,7 +124,8 @@ Val *nbe_vtruncret(Arena *a, Val *ty_a, Val *ty_b, Val *func, Val *t) {
     }
     if (t->tag == VL_NEUTRAL)
         return vl_neutral(a, t->neutral.lvl,
-                          spine_truncrec(a, ty_a, ty_b, func, t->neutral.spine));
+                          spine_truncrec(a, ty_a, ty_b, prop, func,
+                                         t->neutral.spine));
     fprintf(stderr, "vtruncret: scrutinee is not a truncated value\n");
     exit(1);
 }
@@ -336,9 +339,19 @@ static Val *shift_var_val(Arena *a, Val *v, Val *a_ty, int d) {
         Val *g = v->indcon.args[0];
         Val *t = v->indcon.args[1];
         if (d == 0) {
-            /* there g t a_ty (here g t) : Var (ext a_ty (ext t g)) t */
+            /* there (ext t g) t a_ty (here g t) : Var (ext a_ty (ext t g)) t
+             * `there`'s first argument is the context of the INNER variable,
+             * ext t g — not g.  Passing g here produced an ill-typed value:
+             * found in Phase 9 by discharging this primitive as weaken_l
+             * (lark-weaken.lcore); the there-case below always had it right.
+             * Primitive outputs are never re-checked by the kernel, so the
+             * bug was invisible until an independent, fully-checked
+             * implementation disagreed. */
+            Val **etg = (Val **)arena_alloc(a, 2 * sizeof(Val *));
+            etg[0] = t; etg[1] = g;
+            Val *ext_t_g = vl_indcon(a, wk_ctx_fam, wk_ext_ctor, 2, etg);
             Val **args = (Val **)arena_alloc(a, 4 * sizeof(Val *));
-            args[0] = g; args[1] = t; args[2] = a_ty; args[3] = v;
+            args[0] = ext_t_g; args[1] = t; args[2] = a_ty; args[3] = v;
             return vl_indcon(a, wk_var_fam, wk_there_ctor, 4, args);
         } else {
             /* here (weaken_ctx g (d-1)) t */
@@ -567,6 +580,7 @@ Val *nbe_eval(Arena *a, Env *env, Term *t) {
         return nbe_vtruncret(a,
                    nbe_eval(a, env, t->truncrec_t.ty_a),
                    nbe_eval(a, env, t->truncrec_t.ty_b),
+                   nbe_eval(a, env, t->truncrec_t.prop),
                    nbe_eval(a, env, t->truncrec_t.func),
                    nbe_eval(a, env, t->truncrec_t.scrut));
     case TM_CIRCLE:  return vl_circle(a);
@@ -695,6 +709,7 @@ static Term *quote_spine(Arena *a, int depth, Term *head, Spine *sp) {
         return tm_truncrec(a,
                            quote(a, depth, sp->truncrec_s.ty_a),
                            quote(a, depth, sp->truncrec_s.ty_b),
+                           quote(a, depth, sp->truncrec_s.prop),
                            quote(a, depth, sp->truncrec_s.func),
                            inner);
     case SP_CIRCREC:

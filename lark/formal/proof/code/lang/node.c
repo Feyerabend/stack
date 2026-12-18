@@ -319,6 +319,7 @@ static void print_elim_frame(Heap *h, NodeRef r, int depth) {
         printf("truncrec(");
         node_print(h, h->nodes[r].ch[0], depth, 0); printf(", ");
         node_print(h, h->nodes[r].ch[1], depth, 0); printf(", ");
+        node_print(h, h->nodes[r].ch[4], depth, 0); printf(", ");
         node_print(h, h->nodes[r].ch[2], depth, 0); printf(")");
         break;
     case ND_CASESPLIT:
@@ -638,6 +639,7 @@ static int term_eq(const Term *t1, const Term *t2) {
     case TM_TRUNCREC:
         return term_eq(t1->truncrec_t.ty_a,  t2->truncrec_t.ty_a)  &&
                term_eq(t1->truncrec_t.ty_b,  t2->truncrec_t.ty_b)  &&
+               term_eq(t1->truncrec_t.prop,  t2->truncrec_t.prop)  &&
                term_eq(t1->truncrec_t.func,  t2->truncrec_t.func)  &&
                term_eq(t1->truncrec_t.scrut, t2->truncrec_t.scrut);
     case TM_CIRCREC:
@@ -766,6 +768,8 @@ int node_conv(Heap *h, Arena *a, NodeRef r1, NodeRef r2) {
     /* Four-child */
     case ND_NATREC: case ND_BOOLREC: case ND_S1REC:
     case ND_TRUNCREC: case ND_CASESPLIT:
+        if (h->nodes[r1].tag == ND_TRUNCREC &&
+            !node_conv(h, a, h->nodes[r1].ch[4], h->nodes[r2].ch[4])) return 0;
         return node_conv(h, a, h->nodes[r1].ch[0], h->nodes[r2].ch[0]) &&
                node_conv(h, a, h->nodes[r1].ch[1], h->nodes[r2].ch[1]) &&
                node_conv(h, a, h->nodes[r1].ch[2], h->nodes[r2].ch[2]) &&

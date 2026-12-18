@@ -41,7 +41,7 @@ encodes, so the correspondence is something you watch happen.
 ## Running
 
 ```sh
-make run        # build the kernel, run its 339-test suite, exercise llang + samples, run the bridge
+make run        # build the kernel, run its 346-test suite, exercise llang + samples, run the bridge
 make repl       # build and start the lcore REPL
 make bridge     # just the Lark <-> MLTT bridge
 make clean      # remove build artifacts

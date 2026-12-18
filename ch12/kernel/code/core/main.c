@@ -12,37 +12,63 @@
 
 /* ── normalize and print */
 
-static void run(Arena *a, const char *src) {
+/* normalise WITHOUT type checking — untyped NbE playground.  Only the
+   NbE self-tests and the explicit :nf command may take this path; bare
+   terms go through run() below, which insists on a type first. */
+static int run_nf(Arena *a, const char *src) {
     Term *t = parse(a, src);
-    if (!t) return;
+    if (!t) return 0;
     if (term_has_holes(t)) {
         ElabCtx e; elab_init(&e, a);
-        if (!elab_infer(&e, a, 0, NULL, NULL, t)) return;
+        if (!elab_infer(&e, a, 0, NULL, NULL, t)) return 0;
         t = elab_subst(&e, a, 0, t);
-        if (!t) return;
+        if (!t) return 0;
     }
     printf("  parsed : "); term_print(t); printf("\n");
     Term *nf = nbe_nf(a, t);
     printf("  normal : "); term_print(nf); printf("\n");
+    return 1;
+}
+
+/* type-check, then normalise.  A bare term whose type cannot be inferred
+   is an error (annotations are not taken on faith: (star : Empty) must be
+   rejected here, not silently normalised). */
+static int run(Arena *a, const char *src) {
+    Term *t = parse(a, src);
+    if (!t) return 0;
+    if (term_has_holes(t)) {
+        ElabCtx e; elab_init(&e, a);
+        if (!elab_infer(&e, a, 0, NULL, NULL, t)) return 0;
+        t = elab_subst(&e, a, 0, t);
+        if (!t) return 0;
+    }
+    printf("  parsed : "); term_print(t); printf("\n");
+    Val *ty = infer(a, 0, NULL, NULL, t);
+    if (!ty) return 0;
+    printf("  type   : "); val_print_tctx(a, ty, 0, NULL); printf("\n");
+    Term *nf = nbe_nf(a, t);
+    printf("  normal : "); term_print(nf); printf("\n");
+    return 1;
 }
 
 /* ── infer type and print */
 
-static void run_infer(Arena *a, const char *src) {
+static int run_infer(Arena *a, const char *src) {
     Term *t = parse(a, src);
-    if (!t) return;
+    if (!t) return 0;
     if (term_has_holes(t)) {
         ElabCtx e; elab_init(&e, a);
-        if (!elab_infer(&e, a, 0, NULL, NULL, t)) return;
+        if (!elab_infer(&e, a, 0, NULL, NULL, t)) return 0;
         t = elab_subst(&e, a, 0, t);
-        if (!t) return;
+        if (!t) return 0;
     }
     printf("  term   : "); term_print(t); printf("\n");
     Val *ty = infer(a, 0, NULL, NULL, t);
-    if (!ty) return;
+    if (!ty) return 0;
     printf("  type   : "); val_print_tctx(a, ty, 0, NULL); printf("\n");
     Term *nf = nbe_nf(a, t);
     printf("  normal : "); term_print(nf); printf("\n");
+    return 1;
 }
 
 /* ── reserved keyword list (parse.c checks these before name_lookup) */
@@ -210,7 +236,7 @@ static void run_tests(Arena *a) {
     printf("\n=== NbE reduction ===\n");
     for (int i = 0; nbe_tests[i]; i++) {
         printf("\n[%d] %s\n", i + 1, nbe_tests[i]);
-        run(a, nbe_tests[i]);
+        run_nf(a, nbe_tests[i]);
     }
 
     /* --- Type formation (positive) --- */
@@ -1291,35 +1317,42 @@ static void run_tests(Arena *a) {
         "squash Bool (trint Bool true) (trint Bool false)",
         "Id (trunc Bool) (trint Bool true) (trint Bool false)");
 
+    /* Unit is a proposition: the proof used as truncrec's third argument below */
+    if (def_lookup("unit_prop") < 0)
+        def_define("unit_prop",
+            "(\\x y. unitrec (\\u. Id Unit u y : Π(u : Unit). Type)"
+            " (unitrec (\\v. Id Unit star v : Π(v : Unit). Type) (refl star) y) x"
+            " : Π(x : Unit). Π(y : Unit). Id Unit x y)");
+
     /* TR4: β-rule — truncrec fires when scrutinee is trint */
-    printf("\n[TR4] truncrec Nat Nat (\\x.x) (trint Nat zero) ≡ zero\n");
+    printf("\n[TR4] truncrec into trunc Nat: \\x. |x| at |zero| ≡ |zero|\n");
     expect_conv(a,
-        "truncrec Nat Nat (\\x. x) (trint Nat zero)",
-        "zero", 1);
+        "truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) (trint Nat zero)",
+        "trint Nat zero", 1);
 
-    printf("\n[TR4b] truncrec Nat Nat (\\x. succ x) (trint Nat zero) ≡ succ zero\n");
+    printf("\n[TR4b] truncrec into trunc Nat: \\x. |succ x| at |zero| ≡ |succ zero|\n");
     expect_conv(a,
-        "truncrec Nat Nat (\\x. succ x) (trint Nat zero)",
-        "succ zero", 1);
+        "truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat (succ x)) (trint Nat zero)",
+        "trint Nat (succ zero)", 1);
 
-    printf("\n[TR4c] truncrec Bool Nat (\\b. zero) (trint Bool true) ≡ zero\n");
+    printf("\n[TR4c] truncrec into Unit: \\b. star at |true| ≡ star\n");
     expect_conv(a,
-        "truncrec Bool Nat (\\b. zero) (trint Bool true)",
-        "zero", 1);
+        "truncrec Bool Unit unit_prop (\\b. star) (trint Bool true)",
+        "star", 1);
 
     /* TR5: stuck on neutral scrutinee — two truncrecs on same neutral are equal,
      * different functions make them unequal */
     printf("\n[TR5] truncrec on neutral s: same components ≡, different func ≢\n");
     expect_conv(a,
-        "\\s. truncrec Nat Nat (\\x. x) s",
-        "\\s. truncrec Nat Nat (\\x. x) s", 1);
+        "\\s. truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) s",
+        "\\s. truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) s", 1);
     expect_conv(a,
-        "\\s. truncrec Nat Nat (\\x. x)      s",
-        "\\s. truncrec Nat Nat (\\x. succ x) s", 0);
+        "\\s. truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) s",
+        "\\s. truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat (succ x)) s", 0);
     /* two distinct neutral scrutinees are not equal */
     expect_conv(a,
-        "\\s1 s2. truncrec Nat Nat (\\x. x) s1",
-        "\\s1 s2. truncrec Nat Nat (\\x. x) s2", 0);
+        "\\s1 s2. truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) s1",
+        "\\s1 s2. truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) s2", 0);
 
     /* TR6: conv — trunc distinguishes types */
     printf("\n[TR6] trunc conv tests\n");
@@ -1332,12 +1365,19 @@ static void run_tests(Arena *a) {
     printf("\n[TR7] negative tests\n");
     /* truncrec with wrong scrutinee type */
     expect_fail(a,
-        "truncrec Nat Nat (\\x. x) zero",
+        "truncrec Nat (trunc Nat) (squash Nat) (\\x. trint Nat x) zero",
         "zero : Nat, not trunc Nat");
     /* truncrec with f having wrong domain */
     expect_fail(a,
-        "truncrec Nat Bool (\\x. x) (trint Nat zero)",
-        "f : Nat → Bool, but giving Nat → Nat identity");
+        "truncrec Nat (trunc Bool) (squash Bool) (\\x. trint Nat x) (trint Nat zero)",
+        "f : Nat → trunc Bool, but giving Nat → trunc Nat");
+    /* target type that is not a proposition: would give true = false */
+    expect_fail(a,
+        "truncrec Bool Bool (\\x y. refl x) (\\x. x) (trint Bool true)",
+        "Bool is not a proposition");
+    expect_fail(a,
+        "truncrec Bool Bool (squash Bool) (\\x. x) (trint Bool true)",
+        "squash Bool is about trunc Bool, not Bool");
     /* trint with wrong element type */
     expect_fail(a,
         "trint Nat true",
@@ -1365,10 +1405,10 @@ static void run_tests(Arena *a) {
         "Π(A : Type). Π(x : trunc A). Π(y : trunc A). Id (trunc A) x y");
 
     /* TR9: truncrec respects type — verify return type is B, not A */
-    printf("\n[TR9] truncrec Nat Bool type inference\n");
+    printf("\n[TR9] truncrec Nat (trunc Bool) type inference\n");
     expect_type(a,
-        "truncrec Nat Bool (\\x. true) (trint Nat zero)",
-        "Bool");
+        "truncrec Nat (trunc Bool) (squash Bool) (\\x. trint Bool true) (trint Nat zero)",
+        "trunc Bool");
 
     /* TR10: trint with a function type as A (Nat → Nat : Type_0, so valid) */
     printf("\n[TR10] trint (Nat → Nat) id : trunc (Nat → Nat)\n");
@@ -2309,8 +2349,6 @@ static void run_tests(Arena *a) {
         IND_OK(ty && ty->tag == VL_NAT, "return type is Nat");
     }
 
-#undef IND_OK
-
     /* ── Universe Polymorphism ────────────────────────────────────────────── */
 
     printf("\n=== Universe Polymorphism ===\n");
@@ -2425,6 +2463,26 @@ static void run_tests(Arena *a) {
         "Sum Bool Nat");
 
     fflush(stdout);
+    printf("\n=== Consistency: closed proofs of Empty must be refused ===\n");
+
+    /* general recursion belongs to llang; the proof kernel keeps it closed */
+    {
+        Term *t = parse(a, "(fix (\\x. x) : Empty)");
+        IND_OK(!t || !infer(a, 0, NULL, NULL, t), "fix (\\x. x) : Empty is refused");
+    }
+    /* Russell: a family in Type may not contain an arbitrary A : Type */
+    IND_OK(parse_data("TooLarge where mkTooLarge : Π(A : Type). (A → TooLarge) → TooLarge") < 0,
+           "constructor argument in Type_1 is refused");
+    IND_OK(parse_data("IllTyped where mkIllTyped : Π(x : zero). IllTyped") < 0,
+           "constructor argument that is not a type is refused");
+    IND_OK(parse_data("BadIndex : Nat → Type where mkBadIndex : BadIndex true") < 0,
+           "constructor result with an ill-typed index is refused");
+    /* uniform parameters may be large; recursion under a small domain is fine */
+    IND_OK(parse_data("SmallTree (A : Type) where mkSmallTree : (A → SmallTree A) → SmallTree A") >= 0,
+           "small constructor over a type parameter is accepted");
+
+#undef IND_OK
+
     printf("\n=== Summary: %d passed, %d failed ===\n", tests_pass, tests_fail);
     if (tests_fail > 0)
         printf("  *** FAILURES DETECTED ***\n");
@@ -2449,20 +2507,22 @@ int main(int argc, char **argv) {
             if (i > 1) strcat(buf, " ");
             strcat(buf, argv[i]);
         }
-        run(&a, buf);
+        int ok = run(&a, buf);
         free(buf);
         arena_free_all(&a);
-        return 0;
+        return ok ? 0 : 1;
     }
 
     /* interactive REPL */
     printf("λ-core  (NbE + bidirectional type checker)\n");
-    printf("  TERM              — normalise\n");
+    printf("  TERM              — type-check and normalise\n");
+    printf("  :nf TERM          — normalise WITHOUT type checking (untyped NbE)\n");
     printf("  :i TERM           — infer type\n");
     printf("  :let name = EXPR  — define a global (EXPR must be inferrable)\n");
     printf("  :t                — run tests\n");
     printf("  :q                — quit\n\n");
 
+    int had_error = 0;
     char   *line = NULL;
     size_t  cap  = 0;
     for (;;) {
@@ -2479,6 +2539,7 @@ int main(int argc, char **argv) {
             char *eq   = strchr(rest, '=');
             if (!eq) {
                 fprintf(stderr, "usage: :let name = expr\n");
+                had_error = 1;
             } else {
                 /* trim leading/trailing spaces from name */
                 char *ns = rest;
@@ -2489,6 +2550,7 @@ int main(int argc, char **argv) {
                 char defname[128];
                 if (nlen <= 0 || nlen >= (int)sizeof(defname)) {
                     fprintf(stderr, ":let: missing or over-long name\n");
+                    had_error = 1;
                 } else {
                     memcpy(defname, ns, nlen);
                     defname[nlen] = '\0';
@@ -2496,6 +2558,7 @@ int main(int argc, char **argv) {
                         fprintf(stderr,
                             ":let: '%s' is a built-in keyword and cannot be redefined\n",
                             defname);
+                        had_error = 1;
                     } else {
                         /* warn if shadowing an existing definition */
                         int prev = def_lookup(defname);
@@ -2512,6 +2575,7 @@ int main(int argc, char **argv) {
                             printf("\n");
                         } else {
                             printf("  definition of '%s' failed\n", defname);
+                            had_error = 1;
                         }
                     }
                 }
@@ -2527,15 +2591,20 @@ int main(int argc, char **argv) {
                 IndDef *fam = ind_get(fam_idx);
                 printf("  defined family: %s (%d constructor%s)\n",
                        fam->name, fam->n_ctors, fam->n_ctors == 1 ? "" : "s");
+            } else {
+                had_error = 1;
             }
+        } else if (strncmp(line, ":nf ", 4) == 0) {
+            if (!run_nf(&a, line + 4)) had_error = 1;
         } else if (strncmp(line, ":i ", 3) == 0) {
-            run_infer(&a, line + 3);
+            if (!run_infer(&a, line + 3)) had_error = 1;
         } else if (len > 0) {
-            run(&a, line);
+            if (!run(&a, line)) had_error = 1;
         }
         arena_free_all(&a);
     }
     free(line);
     arena_free_all(&a);
-    return 0;
+    if (had_error) fprintf(stderr, "lcore: one or more inputs FAILED\n");
+    return had_error;
 }

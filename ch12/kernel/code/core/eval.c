@@ -107,12 +107,14 @@ Val *nbe_vcircrec(Arena *a, Val *motive, Val *base_case, Val *loop_case, Val *s)
 
 /* ── Truncation eliminator
  *
- * β-rule: truncrec A B f (trint A a) ≡ f a
+ * β-rule: truncrec A B h f (trint A a) ≡ f a
+ * h : Π(x y : B). Id B x y plays no part in reduction; it is carried so a
+ * stuck truncrec can be quoted back to a well-typed term.
  * trint A a is a neutral with lvl=TRINT_CONST_LVL and spine [SP_APP a, SP_APP A].
  * (spine head = most recently applied = a; next = A)
  */
 
-Val *nbe_vtruncret(Arena *a, Val *ty_a, Val *ty_b, Val *func, Val *t) {
+Val *nbe_vtruncret(Arena *a, Val *ty_a, Val *ty_b, Val *prop, Val *func, Val *t) {
     if (t->tag == VL_NEUTRAL && t->neutral.lvl == TRINT_CONST_LVL) {
         Spine *sp = t->neutral.spine;
         if (sp && sp->kind == SP_APP &&
@@ -122,7 +124,8 @@ Val *nbe_vtruncret(Arena *a, Val *ty_a, Val *ty_b, Val *func, Val *t) {
     }
     if (t->tag == VL_NEUTRAL)
         return vl_neutral(a, t->neutral.lvl,
-                          spine_truncrec(a, ty_a, ty_b, func, t->neutral.spine));
+                          spine_truncrec(a, ty_a, ty_b, prop, func,
+                                         t->neutral.spine));
     fprintf(stderr, "vtruncret: scrutinee is not a truncated value\n");
     exit(1);
 }
@@ -367,6 +370,7 @@ Val *nbe_eval(Arena *a, Env *env, Term *t) {
         return nbe_vtruncret(a,
                    nbe_eval(a, env, t->truncrec_t.ty_a),
                    nbe_eval(a, env, t->truncrec_t.ty_b),
+                   nbe_eval(a, env, t->truncrec_t.prop),
                    nbe_eval(a, env, t->truncrec_t.func),
                    nbe_eval(a, env, t->truncrec_t.scrut));
     case TM_CIRCLE:  return vl_circle(a);
@@ -484,6 +488,7 @@ static Term *quote_spine(Arena *a, int depth, Term *head, Spine *sp) {
         return tm_truncrec(a,
                            quote(a, depth, sp->truncrec_s.ty_a),
                            quote(a, depth, sp->truncrec_s.ty_b),
+                           quote(a, depth, sp->truncrec_s.prop),
                            quote(a, depth, sp->truncrec_s.func),
                            inner);
     case SP_CIRCREC:

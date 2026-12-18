@@ -537,10 +537,11 @@ Term *elab_subst(ElabCtx *e, Arena *a, int depth, Term *t) {
     case TM_TRUNCREC: {
         Term *ta = elab_subst(e, a, depth, t->truncrec_t.ty_a);
         Term *tb = elab_subst(e, a, depth, t->truncrec_t.ty_b);
+        Term *pr = elab_subst(e, a, depth, t->truncrec_t.prop);
         Term *fn = elab_subst(e, a, depth, t->truncrec_t.func);
         Term *sc = elab_subst(e, a, depth, t->truncrec_t.scrut);
-        if (!ta || !tb || !fn || !sc) return NULL;
-        return tm_truncrec(a, ta, tb, fn, sc);
+        if (!ta || !tb || !pr || !fn || !sc) return NULL;
+        return tm_truncrec(a, ta, tb, pr, fn, sc);
     }
 
     case TM_CIRCREC: {
@@ -639,6 +640,7 @@ int term_has_holes(Term *t) {
                term_has_holes(t->j.endpoint) || term_has_holes(t->j.proof);
     case TM_TRUNCREC:
         return term_has_holes(t->truncrec_t.ty_a) || term_has_holes(t->truncrec_t.ty_b) ||
+               term_has_holes(t->truncrec_t.prop) ||
                term_has_holes(t->truncrec_t.func) || term_has_holes(t->truncrec_t.scrut);
     case TM_CIRCREC:
         return term_has_holes(t->circrec_t.motive)    || term_has_holes(t->circrec_t.base_case) ||

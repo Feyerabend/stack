@@ -56,11 +56,12 @@ cd code/core && make
 ./lcore
 ```
 
-The `lcore` REPL takes one expression per line. A bare term is normalised and its
-type inferred; commands start with a colon:
+The `lcore` REPL takes one expression per line. A bare term is type-checked and
+then normalised; commands start with a colon:
 
 ```
 > succ (succ zero)
+  type   : Nat
   normal : succ (succ zero)
 > :i Π(A : Type). A → A
   type   : Type_1
@@ -71,9 +72,10 @@ type inferred; commands start with a colon:
   normal : zero
 ```
 
-Commands: `:i e` infers (and normalises) `e`; `:let name = expr` adds a global;
+Commands: `:i e` infers (and normalises) `e`; `:nf e` normalises `e` without
+checking its type; `:let name = expr` adds a global;
 `:t` runs the built-in test suite (`./lcore --test` does the same
-non-interactively); `:q` quits. A `:let` term must be *inferrable*, so a bare
+non-interactively); `:q` quits. If any input failed, `lcore` exits with status 1. A `:let` term must be *inferrable*, so a bare
 lambda needs an annotation — `(\x. … : T)` — because in bidirectional checking a
 lambda is checked against an expected type, not inferred. Inferrable terms
 (`succ (succ zero)`, a fully applied function) need none.
@@ -129,6 +131,26 @@ unification:
 id _ zero    -- A inferred as Nat
 id _ true    -- A inferred as Bool
 ```
+
+
+
+### What the kernel refuses
+
+A proof checker is only useful if `Empty` has no closed proof. Three rules in
+`lcore` exist for that reason:
+
+- *No general recursion.* `(fix (\x. x) : Empty)` would prove anything, so `fix`
+  is available in `llang` only.
+- *Truncation eliminates into propositions.* `truncrec A B h f t` needs
+  `h : Π(x : B). Π(y : B). Id B x y`. Without it, `squash` would make `true`
+  equal to `false`. For example, with the target `trunc Nat`:
+  `truncrec Nat (trunc Nat) (squash Nat) (\x. trint Nat (succ x)) (trint Nat zero)`.
+- *Constructor arguments are small.* A family lives in `Type`, so each constructor
+  argument must have a type in `Type` too. `data V where mk : Π(A : Type). (A → V) → V`
+  is refused, because it leads to Russell's paradox. Uniform parameters, as in
+  `data Vec (A : Type) …`, are exempt.
+
+The last section of `./lcore --test` checks these refusals.
 
 
 

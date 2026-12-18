@@ -73,7 +73,7 @@ make test           # all six differentials
 
 ```sh
 cd optimize && make test      # the optimizer changed the code, not its meaning
-cd prove    && make test      # the kernel's 339 cases, then Lark's soundness proof
+cd prove    && make test      # the kernel's 346 cases, then Lark's soundness proof
 ```
 
 Every harness finds its own strand: `oracle/` is the Python reference, `lark/`

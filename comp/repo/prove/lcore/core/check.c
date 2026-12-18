@@ -296,7 +296,8 @@ static int conv_spine(Arena *a, int depth, Spine *sp1, Spine *sp2) {
     } else if (sp1->kind == SP_TRUNCREC) {
         if (!conv(a, depth, sp1->truncrec_s.ty_a, sp2->truncrec_s.ty_a)) return 0;
         if (!conv(a, depth, sp1->truncrec_s.ty_b, sp2->truncrec_s.ty_b)) return 0;
-        if (!conv(a, depth, sp1->truncrec_s.func,  sp2->truncrec_s.func))  return 0;
+        if (!conv(a, depth, sp1->truncrec_s.prop, sp2->truncrec_s.prop)) return 0;
+        if (!conv(a, depth, sp1->truncrec_s.func, sp2->truncrec_s.func)) return 0;
     } else if (sp1->kind == SP_CIRCREC) {
         if (!conv(a, depth, sp1->circrec_s.motive,    sp2->circrec_s.motive))    return 0;
         if (!conv(a, depth, sp1->circrec_s.base_case, sp2->circrec_s.base_case)) return 0;
@@ -876,7 +877,9 @@ Val *infer(Arena *a, int depth, TCtx *tctx, Env *env, Term *t) {
         return get_squash_type();  /* Π(A : Type). Π(x : trunc A). Π(y : trunc A). Id (trunc A) x y */
 
     case TM_TRUNCREC: {
-        /* truncrec A B f t : B
+        /* truncrec A B h f t : B
+         * h : Π(x : B). Π(y : B). Id B x y   (B is a proposition; without
+         * this, squash would force f to identify distinct elements of B)
          * A : Type_i,  B : Type_j,  f : A → B,  t : trunc A    */
         Val *Aty = infer(a, depth, tctx, env, t->truncrec_t.ty_a);
         if (!Aty) return NULL;
@@ -894,6 +897,16 @@ Val *infer(Arena *a, int depth, TCtx *tctx, Env *env, Term *t) {
             return NULL;
         }
         Val *B_val = nbe_eval(a, env, t->truncrec_t.ty_b);
+        /* Check h : Π(x : B). Π(y : B). Id B x y, built in env [B] */
+        Term *h_tm = tm_pi(a, "x", tm_var(a, 0),
+                     tm_pi(a, "y", tm_var(a, 1),
+                     tm_id(a, tm_var(a, 2), tm_var(a, 1), tm_var(a, 0))));
+        Val *h_ty = nbe_eval(a, env_cons(a, B_val, NULL), h_tm);
+        if (!check(a, depth, tctx, env, t->truncrec_t.prop, h_ty)) {
+            fprintf(stderr, "type error: truncrec: third argument must prove that "
+                            "the target type is a proposition\n");
+            return NULL;
+        }
         /* Check f : A → B (constant codomain B) */
         Val *f_ty = vl_pi(a, "_", A_val, env_cons(a, B_val, NULL), tm_var(a, 1));
         if (!check(a, depth, tctx, env, t->truncrec_t.func, f_ty)) return NULL;
@@ -1267,6 +1280,11 @@ Val *infer(Arena *a, int depth, TCtx *tctx, Env *env, Term *t) {
     case TM_FIX: {
         /* Infer mode: infer body type and return its domain as the result type.
          * Annotation is recommended: (fix body : T) for non-trivial cases. */
+        if (!core_allow_fix) {
+            fprintf(stderr, "type error: 'fix' (general recursion) is not "
+                            "part of the proof kernel — llang only\n");
+            return NULL;
+        }
         Val *body_ty = infer(a, depth, tctx, env, t->fix.body);
         if (!body_ty) return NULL;
         if (body_ty->tag != VL_PI) {
@@ -1348,6 +1366,11 @@ int check(Arena *a, int depth, TCtx *tctx, Env *env, Term *t, Val *ty) {
     }
     /* fix body : ty   requires   body : ty -> ty */
     if (t->tag == TM_FIX) {
+        if (!core_allow_fix) {
+            fprintf(stderr, "type error: 'fix' (general recursion) is not "
+                            "part of the proof kernel — llang only\n");
+            return 0;
+        }
         Val *fn_ty = vl_pi(a, "_", ty, env_cons(a, ty, NULL), tm_var(a, 1));
         return check(a, depth, tctx, env, t->fix.body, fn_ty);
     }
@@ -1401,6 +1424,51 @@ int check(Arena *a, int depth, TCtx *tctx, Env *env, Term *t, Val *ty) {
         fprintf(stderr, "type error: type mismatch\n");
         fprintf(stderr, "  inferred: "); term_fprint_ctx(stderr, nbe_quote(a, depth, ity), ctx, 0); fprintf(stderr, "\n");
         fprintf(stderr, "  expected: "); term_fprint_ctx(stderr, nbe_quote(a, depth, ty),  ctx, 0); fprintf(stderr, "\n");
+        return 0;
+    }
+    return 1;
+}
+
+/* ── Data declarations */
+
+int check_family_kind(Arena *a, const char *fam, Term *kind) {
+    int level;
+    Val *k = infer(a, 0, NULL, NULL, kind);
+    if (k && as_universe(k, &level)) return 1;
+    fprintf(stderr, "type error: data '%s': ill-formed parameters or indices\n", fam);
+    return 0;
+}
+
+int check_ctor_type(Arena *a, const char *fam, const char *ctor,
+                    Term *full, int n_params) {
+    int   depth = 0, level;
+    TCtx *tctx  = NULL;
+    Env  *env   = NULL;
+    Term *t     = full;
+    for (; t->tag == TM_PI; t = t->pi.cod, depth++) {
+        Val *s = infer(a, depth, tctx, env, t->pi.dom);
+        if (!s || !as_universe(s, &level)) {
+            fprintf(stderr, "type error: data '%s': constructor '%s': "
+                            "argument '%s' does not have a valid type\n",
+                    fam, ctor, t->pi.name);
+            return 0;
+        }
+        if (depth >= n_params && level != 0) {
+            fprintf(stderr, "type error: data '%s': constructor '%s': "
+                            "argument '%s' is too large: its type must live in "
+                            "Type, the universe of '%s'\n",
+                    fam, ctor, t->pi.name, fam);
+            return 0;
+        }
+        TCtx *ext = (TCtx *)arena_alloc(a, sizeof(TCtx));
+        *ext = (TCtx){ t->pi.name, nbe_eval(a, env, t->pi.dom), tctx };
+        tctx = ext;
+        env  = env_cons(a, vl_neutral(a, depth, NULL), env);
+    }
+    Val *s = infer(a, depth, tctx, env, t);
+    if (!s || !as_universe(s, &level)) {
+        fprintf(stderr, "type error: data '%s': constructor '%s': "
+                        "ill-formed result type\n", fam, ctor);
         return 0;
     }
     return 1;

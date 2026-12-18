@@ -101,7 +101,7 @@ typedef enum {
     TM_TRUNC,    /* trunc              type former (0-arg sentinel)  */
     TM_TRINT,    /* trint              intro |_|  (0-arg sentinel)   */
     TM_SQUASH,   /* squash             path axiom (0-arg sentinel)   */
-    TM_TRUNCREC, /* truncrec A B f t   eliminator (4-arg)            */
+    TM_TRUNCREC, /* truncrec A B h f t eliminator (5-arg)            */
     TM_CIRCLE,   /* S1                 circle type (canonical)       */
     TM_BASE,     /* base               point of S¹ (canonical)      */
     TM_LOOP,     /* loop               non-trivial path (sentinel)   */
@@ -148,7 +148,7 @@ struct Term {
         struct { Term *left; Term *right; }                  sum_t;      /* SUM      */
         struct { Term *motive; Term *lcase; Term *rcase;
                  Term *scrut; }                              casesplit_t; /* CASESPLIT*/
-        struct { Term *ty_a; Term *ty_b; Term *func;
+        struct { Term *ty_a; Term *ty_b; Term *prop; Term *func;
                  Term *scrut; }                              truncrec_t;  /* TRUNCREC */
         struct { Term *motive; Term *base_case; Term *loop_case;
                  Term *scrut; }                              circrec_t;   /* CIRCREC  */
@@ -188,7 +188,7 @@ struct Spine {
         struct { Val *motive; }                                              abort_s;   /* SP_ABORT   */
         struct { Val *motive; Val *base; }                                   unitrec_s;   /* SP_UNITREC   */
         struct { Val *motive; Val *lcase; Val *rcase; }                      casesplit_s; /* SP_CASESPLIT */
-        struct { Val *ty_a;   Val *ty_b;  Val *func;  }                      truncrec_s;  /* SP_TRUNCREC  */
+        struct { Val *ty_a; Val *ty_b; Val *prop; Val *func; }               truncrec_s;  /* SP_TRUNCREC  */
         struct { Val *motive; Val *base_case; Val *loop_case; }              circrec_s;   /* SP_CIRCREC   */
         struct { int fam_idx; Val *motive; int n_cases; Val **cases; }       indrec;      /* SP_INDREC    */
         struct { Val *a_ty; Val *ctx_g; Val *ty_t; }                        weaken_s;    /* SP_WEAKEN    */
@@ -295,7 +295,8 @@ Term *tm_casesplit(Arena *a, Term *motive, Term *lcase, Term *rcase, Term *scrut
 Term *tm_trunc    (Arena *a);
 Term *tm_trint    (Arena *a);
 Term *tm_squash   (Arena *a);
-Term *tm_truncrec (Arena *a, Term *ty_a, Term *ty_b, Term *func, Term *scrut);
+Term *tm_truncrec (Arena *a, Term *ty_a, Term *ty_b, Term *prop, Term *func,
+                   Term *scrut);
 Term *tm_circle   (Arena *a);
 Term *tm_base     (Arena *a);
 Term *tm_loop     (Arena *a);
@@ -365,7 +366,7 @@ Spine *spine_unitrec(Arena *a, Val *motive, Val *base,
                      Spine *next);                            /* SP_UNITREC   */
 Spine *spine_casesplit(Arena *a, Val *motive, Val *lcase, Val *rcase,
                        Spine *next);                          /* SP_CASESPLIT */
-Spine *spine_truncrec (Arena *a, Val *ty_a,  Val *ty_b,  Val *func,
+Spine *spine_truncrec (Arena *a, Val *ty_a,  Val *ty_b,  Val *prop, Val *func,
                        Spine *next);                          /* SP_TRUNCREC  */
 Spine *spine_circrec  (Arena *a, Val *motive, Val *base_case, Val *loop_case,
                        Spine *next);                          /* SP_CIRCREC   */

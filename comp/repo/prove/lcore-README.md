@@ -105,6 +105,26 @@ id _ true    -- A inferred as Bool
 
 
 
+### What the kernel refuses
+
+A proof checker is only useful if `Empty` has no closed proof. Three rules in
+`lcore` exist for that reason:
+
+- *No general recursion.* `(fix (\x. x) : Empty)` would prove anything, so `fix`
+  is available in `llang` only.
+- *Truncation eliminates into propositions.* `truncrec A B h f t` needs
+  `h : Π(x : B). Π(y : B). Id B x y`. Without it, `squash` would make `true`
+  equal to `false`. For example, with the target `trunc Nat`:
+  `truncrec Nat (trunc Nat) (squash Nat) (\x. trint Nat (succ x)) (trint Nat zero)`.
+- *Constructor arguments are small.* A family lives in `Type`, so each constructor
+  argument must have a type in `Type` too. `data V where mk : Π(A : Type). (A → V) → V`
+  is refused, because it leads to Russell's paradox. Uniform parameters, as in
+  `data Vec (A : Type) …`, are exempt.
+
+The last section of `./lcore --test` checks these refusals.
+
+
+
 ### How to read the code
 
 The code is structured so that every type-theoretic concept maps to a
@@ -168,8 +188,9 @@ make check    # build lcore, run all five files, FAIL on any error line
 make meta     # the four Phase-5b metatheory files only
 ```
 
-`make check` is the green bar: lcore is a REPL that prints `type error: ...`
-but exits 0, so the Makefile greps the transcript and fails loudly instead.
+`make check` is the green bar: lcore prints `type error: ...`, keeps
+reading, and exits 1 at the end if any input failed. Bare terms are type-checked
+too. The Makefile requires exit status 0 and a transcript without error lines.
 The underlying pipe, for reference:
 
 ```
@@ -214,11 +235,11 @@ StepBeta/StepLetBeta's contractum, are off the kernel primitive entirely: the
 trusted base shrinks. The C `weaken`/`SP_WEAKEN`/`conv_spine` machinery remains
 in the kernel but is **retired from the proof-critical path**.
 
-**A latent kernel quirk this surfaced.** `wk0` agrees with the kernel `weaken`
-by `refl` on payload-only trees, but on the Var case they diverge: front-insert
-must send index 0 → index 1 (`here empty T ↦ there (ext T empty) T a (here…)`),
-which `wk0`/`shift` produce; the kernel `weaken` prints a `there`-node carrying
-the wrong sub-context. `wk0` is the correct de Bruijn semantics.
+**Agreement with the primitive.** The kernel does not re-check what `weaken`
+returns, so `lark-subst.lcore` pins it to the fully checked `wk0` by `refl`: once
+on a payload-only tree (`wk0_agree_lit`) and once on a variable (`wk0_agree_var`),
+where front-insert must send index 0 → index 1
+(`here empty T ↦ there (ext T empty) T a (here…)`).
 
 #### Semantic substitution design
 

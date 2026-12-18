@@ -36,7 +36,7 @@ help:
 	@echo "  The soundness proof (builds the C kernel):"
 	@echo "  lcore     build the proof checker (~4,000 lines of C)"
 	@echo "  llang     build the surface language on top of it"
-	@echo "  selftest  the kernel's own test suite (339 cases)"
+	@echo "  selftest  the kernel's own test suite (346 cases)"
 	@echo "  proofs    CHECK THE SOUNDNESS PROOF for Lark — the typing rules, the"
 	@echo "            evaluation rules, the substitution lemma, and preservation:"
 	@echo "            a well-typed program that takes a step stays well-typed,"
@@ -67,21 +67,20 @@ selftest: lcore
 	@$(LCORE) --test | tail -1
 
 # lcore is a REPL: it reads definitions from stdin and reports each one it cannot
-# check. It exits 0 either way, so we count the failures ourselves — a proof that
-# does not check must not pass quietly.
+# check. It keeps reading after an error and exits 1 at the end, so a proof that
+# does not check cannot pass quietly.
 #
 # The four files are one development, in dependency order, with lcore's comment
 # lines stripped (it has no comment syntax; the files carry theirs in `--` lines).
 proofs: lcore
 	@echo "checking: $(notdir $(PROOFS))"
 	@cat $(PROOFS) | grep -v '^--' | grep -v '^$$' | $(LCORE) > .proof.out 2>&1; \
-	 n=$$(grep -c 'failed' .proof.out || true); \
-	 if [ "$$n" -eq 0 ]; then \
+	 if [ "$$?" -eq 0 ]; then \
 	   echo "ok — every definition checks. Lark's type soundness holds."; \
 	   rm -f .proof.out; \
 	 else \
-	   echo "FAIL — $$n definition(s) did not check:"; \
-	   grep 'failed' .proof.out; \
+	   echo "FAIL — the proof did not check:"; \
+	   grep -iE 'error|failed' .proof.out; \
 	   rm -f .proof.out; exit 1; \
 	 fi
 

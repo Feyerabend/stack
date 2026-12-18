@@ -62,7 +62,7 @@ typedef enum {
     ND_NATREC,       /* ch[0]=motive, ch[1]=base, ch[2]=step, ch[3]=scrut */
     ND_BOOLREC,      /* ch[0]=motive, ch[1]=tcase, ch[2]=fcase, ch[3]=scrut */
     ND_S1REC,        /* ch[0]=motive, ch[1]=base, ch[2]=loop_case, ch[3]=scrut */
-    ND_TRUNCREC,     /* ch[0]=ty_a, ch[1]=ty_b, ch[2]=func, ch[3]=scrut */
+    ND_TRUNCREC,     /* ch[0]=ty_a, ch[1]=ty_b, ch[2]=func, ch[3]=scrut, ch[4]=prop */
     ND_CASESPLIT,    /* ch[0]=motive, ch[1]=lcase, ch[2]=rcase, ch[3]=scrut */
     ND_ABORT,        /* ch[0]=motive, ch[1]=scrut */
     ND_UNITREC,      /* ch[0]=motive, ch[1]=base, ch[2]=scrut */

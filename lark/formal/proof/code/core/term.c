@@ -178,10 +178,12 @@ Term *tm_squash(Arena *a) {
     Term *t = (Term *)arena_alloc(a, sizeof(Term));
     *t = (Term){.tag = TM_SQUASH}; return t;
 }
-Term *tm_truncrec(Arena *a, Term *ty_a, Term *ty_b, Term *func, Term *scrut) {
+Term *tm_truncrec(Arena *a, Term *ty_a, Term *ty_b, Term *prop, Term *func,
+                  Term *scrut) {
     Term *t = (Term *)arena_alloc(a, sizeof(Term));
     t->tag = TM_TRUNCREC;
     t->truncrec_t.ty_a = ty_a; t->truncrec_t.ty_b = ty_b;
+    t->truncrec_t.prop = prop;
     t->truncrec_t.func = func; t->truncrec_t.scrut = scrut;
     return t;
 }
@@ -431,11 +433,12 @@ Spine *spine_casesplit(Arena *a, Val *motive, Val *lcase, Val *rcase, Spine *nex
     s->casesplit_s.rcase  = rcase;
     s->next = next; return s;
 }
-Spine *spine_truncrec(Arena *a, Val *ty_a, Val *ty_b, Val *func, Spine *next) {
+Spine *spine_truncrec(Arena *a, Val *ty_a, Val *ty_b, Val *prop, Val *func,
+                      Spine *next) {
     Spine *s = (Spine *)arena_alloc(a, sizeof(Spine));
     s->kind = SP_TRUNCREC;
     s->truncrec_s.ty_a = ty_a; s->truncrec_s.ty_b = ty_b;
-    s->truncrec_s.func = func;
+    s->truncrec_s.prop = prop; s->truncrec_s.func = func;
     s->next = next; return s;
 }
 Spine *spine_circrec(Arena *a, Val *motive, Val *base_case, Val *loop_case, Spine *next) {
@@ -687,6 +690,7 @@ void term_fprint_ctx(FILE *f, Term *t, Ctx *ctx, int prec) {
         fprintf(f, "truncrec ");
         term_fprint_ctx(f, t->truncrec_t.ty_a, ctx, 2); fprintf(f, " ");
         term_fprint_ctx(f, t->truncrec_t.ty_b, ctx, 2); fprintf(f, " ");
+        term_fprint_ctx(f, t->truncrec_t.prop, ctx, 2); fprintf(f, " ");
         term_fprint_ctx(f, t->truncrec_t.func, ctx, 2); fprintf(f, " ");
         term_fprint_ctx(f, t->truncrec_t.scrut, ctx, 2);
         if (prec > 0) fprintf(f, ")");
