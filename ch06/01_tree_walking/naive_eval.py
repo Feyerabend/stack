@@ -131,9 +131,10 @@ def eval(e: TExpr, env: dict) -> Value:
         case TApply(fn=fn, args=(arg,)):
             f = eval(fn, env)
             a = eval(arg, env)
-            call_env = {**f.env, f.param: a}
+            call_env = dict(f.env)
             if f.rec_name:                       # rebind self for recursion (§6.2)
                 call_env[f.rec_name] = f
+            call_env[f.param] = a                # last: a parameter may shadow self
             return eval(f.body, call_env)        # <- fatal: one host frame per call
     raise NotImplementedError(type(e).__name__)
 

@@ -708,8 +708,10 @@ static int apply_val(LkVal fn, LkVal arg) {
     switch (fn.kind) {
         case V_CLOSURE: {
             LkClosure* c  = fn.clos;
-            LkEnv*     e  = env_bind(c->env, c->param, arg);
+            LkEnv*     e  = c->env;
             if (c->rec) e = env_bind(e, c->rec, fn);
+            /* last: a parameter shadows the function's own name */
+            e = env_bind(e, c->param, arg);
             _mode = MODE_EVAL;
             _expr = c->body;
             _env  = e;

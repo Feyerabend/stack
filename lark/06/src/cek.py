@@ -330,9 +330,9 @@ def apply(fn: Value, arg: Value, kont: list[Frame], m: Machine) -> State:
     match fn:
         case VClosure(param=p, body=body, env=cenv, rec_name=rn):
             new_env = dict(cenv)
-            new_env[p] = arg
             if rn:
                 new_env[rn] = fn
+            new_env[p] = arg      # last: a parameter shadows the function's own name
             return Eval(body, new_env, kont)
 
         case VPartialCon(tag=tag, arity=arity, args=args):
