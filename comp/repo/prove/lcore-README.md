@@ -148,13 +148,13 @@ is a detailed walkthrough of everything in the library.
 
 `code/lang/lib/` contains:
 
-| File          | Contents                                                         |
-|---------------|------------------------------------------------------------------|
-| `nat.lam`     | `Nat`, `plus`, `mult`, `pred`, `iszero`                          |
-| `vec.lam`     | `Vec`, `vlength`, `vmap`, `vconcat`, `head`                      |
-| `fin.lam`     | `Fin`, `toNat`, `finWeaken` - bounded natural numbers            |
-| `proofs.lam`  | `plus_zero_l`, `plus_zero_r`, `plus_succ_r`, `plus_comm`         |
-| `prelude.lam` | Entry point - imports all of the above                           |
+| File          | Contents                                                  |
+|---------------|-----------------------------------------------------------|
+| `nat.lam`     | `Nat`, `plus`, `mult`, `pred`, `iszero`                   |
+| `vec.lam`     | `Vec`, `vlength`, `vmap`, `vconcat`, `head`               |
+| `fin.lam`     | `Fin`, `toNat`, `finWeaken` - bounded natural numbers     |
+| `proofs.lam`  | `plus_zero_l`, `plus_zero_r`, `plus_succ_r`, `plus_comm`  |
+| `prelude.lam` | Entry point - imports all of the above                    |
 
 
 
@@ -167,7 +167,7 @@ booleans, strings, unit, functions, let-bindings, and conditionals.
 #### Files
 
 | File | Contents |
-|---|---|
+|------|----------|
 | `lark-typing.lcore` | Inductive families: `Ty`, `Ctx`, `Var`, `Expr` |
 | `lark-subst.lcore` | Semantic environments, substitution, value predicate; lcore-native weakening `ins`/`shift`/`wk`/`wk0` (V3-WK0) |
 | `lark-step.lcore` | Small-step reduction (`Step`), multi-step (`Eval`) |
@@ -201,7 +201,7 @@ cat lark/lark-typing.lcore lark/lark-subst.lcore \
   | grep -v '^--' | grep -v '^$' | ./lcore
 ```
 
-#### Weakening: `wk` in lcore (V3-WK0, 2026-07-16)
+#### Weakening: `wk` in lcore (V3-WK0)
 
 The substitution lemma requires **weakening**:
 
