@@ -45,6 +45,7 @@ Usage:
 """
 
 from __future__ import annotations
+import ctypes
 import struct
 from tac import (
     TAC, Function, Instr, Val, Tmp, Const,
@@ -130,7 +131,8 @@ class CEmitter:
         if isinstance(val, int):
             return f"(lkw)({val}LL)"
         if isinstance(val, float):
-            bits = struct.unpack("<I", struct.pack("<f", val))[0]
+            # as in C, a Float too big for 32 bits becomes inf
+            bits = struct.unpack("<I", struct.pack("<f", ctypes.c_float(val).value))[0]
             return f"(lkw){bits}uLL"
         if isinstance(val, str):
             return f"((lkw)STR[{self._strlit(val)}])"
@@ -366,6 +368,11 @@ __attribute__((noreturn)) void __lark_match_fail(void) {
     abort();
 }
 
+__attribute__((noreturn)) void __lark_div_zero(void) {
+    fputs("lark: division by zero\n", stderr);
+    abort();
+}
+
 lark_ptr __heap_alloc(long n_words) {
     if (!_heap) { _heap = (char*)malloc(LARK_HEAP_BYTES);
                   if (!_heap) { fputs("lark: heap oom\n", stderr); abort(); } }
@@ -445,10 +452,21 @@ static lkw __show_float(lkw bits) {
 }
 static lkw __show_bool(lkw b) { return (lkw)lark_alloc_string(b ? "true" : "false"); }
 static lkw int_to_float(lkw n)   { return _fl((float)(long long)n); }
-static lkw float_to_int(lkw b)   { return (lkw)(long long)_lf(b); }   /* trunc toward zero */
+static lkw float_to_int(lkw b) {                                      /* trunc toward zero */
+    float f = _lf(b);
+    if (!isfinite(f)) {
+        fputs("lark: float_to_int: not a finite number\n", stderr);
+        abort();
+    }
+    if (!(f >= -2147483648.0f && f < 2147483648.0f)) {                /* an Int of 32 bits, as in cek.py */
+        fputs("lark: float_to_int: too big for an Int\n", stderr);
+        abort();
+    }
+    return (lkw)(long long)f;
+}
 static lkw int_to_string(lkw n)  { return show(n); }
 static lkw float_to_string(lkw b){ return __show_float(b); }
-static lkw float_to_bits(lkw b)  { return (lkw)(uint32_t)b; }
+static lkw float_to_bits(lkw b)  { return (lkw)(int32_t)b; }
 
 /* ── Math ──────────────────────────────────────────────────────────────────── */
 static lkw int_abs(lkw n)    { return n < 0 ? -n : n; }
@@ -565,7 +583,7 @@ def _build(path: str, level: int) -> str:
     prog = _parser.parse_file(path)
     tprog = _infer.typecheck(prog, source_file=path)
     tac = lower(tprog)
-    tac = optimize(tac, OptOptions.O(level))
+    tac = optimize(tac, OptOptions.O(level, word=64))   # an lkw has 64 bits
     return CEmitter(tac).emit()
 
 

@@ -101,7 +101,7 @@ def _display_new(decls: tuple, env: dict) -> str:
 class ReplState:
     def __init__(self) -> None:
         self.m    = Machine()
-        self.env  = initial_env(self.m)
+        self.env  = initial_env()
         self.decls: list[str] = []   # accumulated declaration source lines
         self.count: int       = 0    # tprog.decls already evaluated
 

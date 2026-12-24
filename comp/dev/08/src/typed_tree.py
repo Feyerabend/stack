@@ -15,7 +15,7 @@ from __future__ import annotations
 import sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Union
 import ty
 
@@ -38,6 +38,14 @@ class TCon:
     """Typed constructor reference."""
     name: str
     typ:  ty.Mono
+
+    @property
+    def type_name(self) -> str:
+        """The name of the type whose constructor it is."""
+        t = self.typ
+        while isinstance(t, ty.TFn):
+            t = t.result
+        return t.head if isinstance(t, ty.TApp) else t.name
 
 @dataclass(frozen=True)
 class TTupleExpr:
@@ -153,6 +161,9 @@ class TTypeDecl:
     params:   tuple[str, ...]
     variants: tuple[TVariant, ...] | None   # None = type alias
     exported: bool
+    # What each of params is called in the payloads; None if no payload mentions it.
+    # Left out when the tree is printed.
+    tvars:    tuple[ty.TVar | None, ...] = field(default=(), repr=False)
 
 @dataclass(frozen=True)
 class TImplDecl:
@@ -170,3 +181,5 @@ TDecl = Union[TFnDecl, TLetDecl, TTypeDecl, TImplDecl]
 class TProgram:
     module: str
     decls:  tuple[TDecl, ...]
+    # The trait methods that have no impl.  Left out when the tree is printed.
+    bare:   frozenset[str] = field(default=frozenset(), repr=False)

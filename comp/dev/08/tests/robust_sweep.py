@@ -114,7 +114,8 @@ EXPECT: dict[str, tuple] = {
     "07/tests/errors/04_nonexhaustive.lark": ("proved", 0),      # no exhaustiveness check
     "07/tests/errors/05_undef_ctor.lark":  ("rejected",),
     "07/tests/errors/06_matchfail.lark":   ("proved", 0),        # a runtime failure, not a static one
-    "07/tests/errors/07_traitbound.lark":  ("rejected",),
+    # 08 settles whether x can be shown where the function is used, and nothing uses it.
+    "07/tests/errors/07_traitbound.lark":  ("proved", 0),
     "07/tests/errors/08_show_fn.lark":     ("rejected",),
     "07/tests/errors/09_lambda_mono.lark": ("rejected",),
 }

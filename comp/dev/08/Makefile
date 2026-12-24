@@ -2,7 +2,7 @@ PYTHON = python3
 SRC    = src
 TESTS  = tests
 
-.PHONY: help test harden drift conservative prove solver robust fuzz adversary torture invariants clean
+.PHONY: help test harden drift conservative prove solver compiled robust fuzz adversary torture invariants clean
 
 help:
 	@echo "Lark 08 — the refinement fork of the frozen oracle (PROVE.md)"
@@ -10,12 +10,13 @@ help:
 	@echo "  make conservative   — 07's corpus behaves identically through 08/ (infer + cek)"
 	@echo "  make prove          — the verification suite: safe programs vs their mutants"
 	@echo "  make solver         — the decision procedure's own self-check"
+	@echo "  make compiled       — lowered programs answer as they do in cek.py"
 	@echo "  make robust         — the checker over 07's whole corpus: no crash, ever"
 	@echo "  make fuzz           — random QF-UFLIA vs brute force: no unsound answer"
 	@echo "  make adversary      — random PROGRAMS: proved ⇒ it runs. The witness."
 	@echo "  make torture        — hostile programs: a crash is not a verdict, nor is a hang"
 	@echo "  make invariants     — the rules, checked: every node walked, every division asked"
-	@echo "  make test           — the four that pin behaviour"
+	@echo "  make test           — the five that pin behaviour"
 	@echo "  make harden         — test, plus the five that hunt for breakage"
 	@echo ""
 	@echo "  07/src is FROZEN. This tree forks it; it never edits it (PROVE.md 0.1)."
@@ -39,6 +40,16 @@ prove:
 # including the grey-region cases only splintering can settle.
 solver:
 	$(PYTHON) $(SRC)/solver.py
+
+# Calls with too few or too many arguments, trait methods with several
+# parameters, local names that are also a top-level name, comparison of
+# strings and data, minus on a Float, show, min and max, builtins and
+# constructors used as values, division by zero, functions in a top-level let
+# or called from one, and constants of more than 32 bits (not in cek.c and
+# riscv_vm.py, which have 32): cek.py, cek.c, tac_vm.py, riscv_vm.py and the C
+# at -O0 and -O3 must all print the same.
+compiled:
+	$(PYTHON) $(TESTS)/compiled.py
 
 # Every file of 07's real corpus through the refinement checker, in-process.  The
 # question is not "is it proved" but "did it survive": a crash is never a verdict.
@@ -68,7 +79,7 @@ torture:
 invariants:
 	$(PYTHON) $(TESTS)/invariants.py
 
-test: drift conservative solver prove
+test: drift conservative solver prove compiled
 
 harden: test robust fuzz adversary torture invariants
 

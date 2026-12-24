@@ -27,23 +27,24 @@ ORACLE = ROOT.parent / "07" / "src"                       # frozen — read only
 FORK   = ROOT / "src"
 
 # Modules this axis has deliberately extended: name -> why.
-# Empty at Step 0, and every entry added here is a claim to be defended.
+# One line each; the tests and the comments in the module say the rest.
 EXTENDED: dict[str, str] = {
-    "tree.py":   "TRefine node: {v:Int|p} joins the syntactic Type union; "
-                 "MeasureDecl, which pointedly does NOT join Decl — it lives in "
-                 "Program.measures, and that is where a measure's erasure IS",
-    "parser.py": "_parse_refine_type: '{' begins a type, LL(1) intact; "
-                 "_parse_measure_decl: 'measure' is a CONTEXTUAL keyword, so the "
-                 "oracle's lexer needs no word it does not have",
-    "infer.py":  "syntype_to_mono erases TRefine to its base — the line that "
-                 "joins the refinement layer to HM and the affine checker; plus "
-                 "the HM schemes for the `min`/`max` builtins (V2.4c step 1)",
-    "cek.py":    "the `min`/`max` builtins at run time (V2.4c step 1) — the FIRST "
-                 "PROVE rung to touch the runtime, because a measure/refinement is "
-                 "ghost but `min`/`max` are real functions the program calls: arity, "
-                 "the two-argument dispatch, and the VBuiltin table entries",
-    "cek.c":     "the same `min`/`max` builtins in the C runtime, so that "
-                 "cek.py and cek.c stay twins: arity, dispatch, top-level bindings",
+    "tree.py":        "TRefine and MeasureDecl: refined types and measures",
+    "parser.py":      "refined types, and `measure`",
+    "infer.py":       "erases refinements; stricter rules for impls, `let` order, imports and names",
+    "typed_tree.py":  "which type variable each parameter of a type is, and the type of a constructor",
+    "cek.py":         "`min` and `max`; `==` and `<` on strings and data; Floats of 32 bits; imports once",
+    "asm.py":         "a Float too big for 32 bits written as inf",
+    "emit_c_ast.py":  "imports once, and the type of each constructor, for cek.c",
+    "cek.h":          "the type of a constructor",
+    "repl.py":        "initial_env takes no machine",
+    "cek.c":          "the same as cek.py",
+    "lower.py":       "calls, names, comparison and show by type, so that compiled programs do as cek.py",
+    "opt.py":         "keeps a closure in a top-level `let`; constants as wide as the target's",
+    "emit_tac_c.py":  "`__lark_div_zero`, and Floats as in cek.py",
+    "tac_vm.py":      "`__lark_div_zero`, Floats as in cek.py, and `let` order",
+    "riscv_vm.py":    "`__lark_div_zero`, and Floats as in cek.py",
+    "riscv_asm.py":   "a label for `__lark_div_zero`",
 }
 
 # Modules that exist only in the fork: name -> why.

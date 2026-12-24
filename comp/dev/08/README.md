@@ -137,8 +137,9 @@ rather than an unproved program.
 > a term about a value the logic could not point at.
 
 Congruence gives a constructor what it deserves and no more: equal fields build equal
-values. It does *not* give injectivity, and we do not assert it — nothing needs it, and
-an axiom nobody needs is an axiom nobody has checked.
+values. That equal values had equal fields is stated apart, as a reading of each field:
+`$Box.0(Box(t)) == t`. It is what carries a call's promise about `t` from `Box(t)` to the
+`n` of a pattern `Box(n)`. That two constructors differ is still not asserted.
 
 With terms in hand, a measure's arms are *instantiated at the constructor terms the
 obligation mentions, and nowhere else*:
@@ -622,6 +623,10 @@ true from the first refinement to the last:
 > a program that carries no refinement must type-check and evaluate through `08/`
 > exactly as it does through `07/` — same verdict, same bytes, same exit.
 
+There is one declared exception, `WIDER` in the test: `07` rejects `show(x)` where `x`
+is of any type (`07_traitbound.lark`), and `08` takes it and asks for the `Show` where
+the function is used, as for every other trait.
+
 It pushes all 45 files of `07`'s corpus (`07/tests`, `07/samples`) through both
 trees' `infer.py` *and* `cek.py` and demands byte-identical stdout/stderr/exit.
 `cek` is in there because refinements erase at runtime: a refinement that changes
@@ -645,10 +650,10 @@ checks means it is worse than useless.
 
 | target         | result                                            |
 |----------------|---------------------------------------------------|
-| `drift`        | *22 identical / 3 extended / 3 added / 0 missing* |
+| `drift`        | *9 identical / 16 extended / 3 added / 0 missing* |
 | `conservative` | *90 ok / 0 fail / 0 skip* (45 files × `infer` + `cek`) |
 | `solver`       | *16 ok / 0 fail* (incl. 2 grey-region cases only splintering can decide) |
-| `prove`        | *45 ok / 0 fail* (16 safe/unsafe pairs + 3 affine + erasure + 1 measure, 12 checked *and run* + 7 measure negatives) |
+| `prove`        | *167 ok / 0 fail* (mostly safe/unsafe pairs; the safe ones are also *run*) |
 | `robust`       | *45 ok / 0 fail / 0 crash* (07's whole corpus, verdicts pinned) |
 | `fuzz`         | *3000 cases / 0 unsound* (2556 agreed, 135 SAT with no model in the box, 309 too big) |
 | `adversary`    | *clean* — of 150 random programs, every one the checker proved then ran without crashing, and erasure held |

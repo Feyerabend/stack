@@ -106,6 +106,7 @@ class LarkAssembler:
         # string-decomposition prims (self-host M0)
         'string_index', 'string_slice', 'char_to_string', 'float_to_bits',
         '__string_to_int_raw', '__string_to_float_raw',
+        '__lark_div_zero',
     ]
 
     def __init__(self, mem_size: int = 65536) -> None:

@@ -54,7 +54,7 @@ impossible to ship quietly — which is the only kind this project has actually 
 """
 
 from __future__ import annotations
-import dataclasses, pathlib, sys
+import dataclasses, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent     # .../lark/08
 LARK = ROOT.parent
@@ -292,7 +292,7 @@ def asking(path: pathlib.Path) -> tuple[int, int]:
     # say the same thing.  A VC knows where it came from, and that is the thing to ask.
     divs = sum(1 for n in c.order if isinstance(n, BinOp) and n.op == "/")
     vcs  = sum(1 for vc in refiner.vcs
-               if vc.where_.startswith("division by zero:"))
+               if re.match(r"(module \w+: )?division by zero:", vc.where_))
     floats = sum(1 for n in c.order if isinstance(n, Lit)
                  and isinstance(n.value, float))
     return (divs, vcs) if not floats else (-1, -1)   # a Float file: not this test's business

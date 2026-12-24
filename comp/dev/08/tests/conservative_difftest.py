@@ -10,6 +10,8 @@ So we take 07's whole corpus (which by construction carries no refinements),
 push every file through *both* trees' `infer.py` (front end + Algorithm W) and
 `cek.py` (evaluator), and demand byte-identical stdout/stderr/returncode.
 
+There is one declared exception, in `WIDER`: a program that 07 rejects and 08 takes.
+
 Today, with 08/src a fresh copy, this is trivially green — and that is the point
 of running it *now*, before the first refinement exists. Afterwards a red row
 cannot be read: you can no longer tell a regression from a feature.
@@ -44,6 +46,12 @@ STAGES = ["infer.py", "cek.py"]
 # `_anon_<digits>` never appears in the corpus, so this cannot mask a real name.
 _ANON = re.compile(r"_anon_\d+")
 
+# When two modules declare a function of the same name, 08 calls the first one
+# `name$Module` in the typed AST.  A Lark name has no `$`, and the corpus has none
+# either, so taking the suffix off cannot hide another difference; that each module
+# gets its own function is `compiled.py`'s to check.
+_MODULE = re.compile(r"(name='\w+)\$\w+'")
+
 # The reject fixtures die with an uncaught Python exception, so their stderr is a
 # TRACEBACK — and a traceback carries the line numbers of the interpreter's own
 # source.  Adding nine lines to infer.py shifts every line number below them, in
@@ -55,6 +63,13 @@ _ANON = re.compile(r"_anon_\d+")
 # hence the optional escape in the pattern.  Matching bare `line \d+` silently
 # matches nothing at all, which looks exactly like a passing canonicalisation.)
 _LINENO = re.compile(r"(line )(\x1b\[[0-9;]*m)?\d+")
+
+
+# Programs that 08 takes although 07 does not, with the error 07 gives.  07 rejects
+# `show(x)` where x is of any type; 08 asks for the Show where the function is used, as
+# it does for every other trait.  The exception holds only as long as 07 rejects the
+# file for this reason and 08 finds no fault in it.
+WIDER = {"07/tests/errors/07_traitbound.lark": "TraitBoundError: no Show instance for "}
 
 
 def corpus() -> list[pathlib.Path]:
@@ -74,13 +89,14 @@ def run(src: pathlib.Path, stage: str, f: pathlib.Path):
         )
     except subprocess.TimeoutExpired:
         return None
-    # Three things may legitimately differ between the trees without being a
+    # Four things may legitimately differ between the trees without being a
     # divergence: the interpreter's own path (07/src vs 08/src), the object address
-    # in `_anon_`, and the line numbers in a traceback.  Canonicalise all three, so
-    # a red row can only be real.
+    # in `_anon_`, the module in a `name$Module`, and the line numbers in a traceback.
+    # Canonicalise all four, so a red row can only be real.
     def canon(s: str) -> str:
         s = s.replace(str(src), "<src>")
         s = _ANON.sub("_", s)
+        s = _MODULE.sub(r"\1'", s)
         return _LINENO.sub(r"\1N", s)
     return r.returncode, canon(r.stdout), canon(r.stderr)
 
@@ -107,7 +123,12 @@ def main() -> int:
                     print(f"{label:<52} FAIL (timeout in {slow} only)")
                     fail += 1
                 continue
-            if a == b:
+            wider = WIDER.get(str(rel))
+            if wider and wider in a[2] and "Error" not in b[2] and a != b:
+                print(f"{label:<52} ok (wider, as declared)")
+                ok += 1
+                continue
+            if a == b and not wider:
                 print(f"{label:<52} ok")
                 ok += 1
                 continue
