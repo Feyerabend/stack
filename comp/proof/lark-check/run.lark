@@ -1,0 +1,208 @@
+(* The functions without parameters are run, in the model and in Lark's interpreter. The answers are in run.txt. *)
+module Run
+
+type Tree = | Leaf | Node of Tree, Int, Tree
+type Colour = | Red | Green | Blue
+impl Copy for Colour = {}
+type Answer a = | Nothing | One of a | Two of a, a
+
+fn div(a : Int, b : {v : Int | v != 0}) : Int = a / b
+
+fn digits(a : Bool, b : Bool, c : Bool, d : Bool) : Int =
+  (if a then 1000 else 2000) + (if b then 100 else 200) + (if c then 10 else 20) + (if d then 1 else 2)
+
+fn compare(a : Int, b : Int) : Int = digits(a < b, a <= b, a > b, a >= b)
+
+fn equality(a : Int, b : Int) : Int = digits(a == b, a != b, not (a == b), a == b or a != b)
+
+fn conditions(a : Bool, b : Bool) : Int = digits(a and b, a or b, a and not b, not (a or b))
+
+fn mb(b : Bool) : Int =
+  match b with
+  | true => 1
+  | false => 2
+  end
+
+fn mb2(b : Bool, c : Bool) : Int =
+  match (b, c) with
+  | (True, False) => 1
+  | (False, _) => 2
+  | (_, x) => if x then 3 else 4
+  end
+
+fn order(n : Int) : Int =
+  match n with
+  | 3 => 30
+  | 0 => 1
+  | k => k * 2
+  end
+
+fn colour(f : Colour) : Int =
+  match f with
+  | Green => 2
+  | Red => 1
+  | Blue => 3
+  end
+
+fn answer(s : Answer(Int)) : Int =
+  match s with
+  | Two(1, y) => y
+  | Two(x, y) => x - y
+  | One(x) => x
+  | Nothing => 0 - 1
+  end
+
+fn insert(t : Tree, n : Int) : Tree =
+  match t with
+  | Leaf => Node(Leaf, n, Leaf)
+  | Node(l, m, r) => if n < m then Node(insert(l, n), m, r) else Node(l, m, insert(r, n))
+  end
+
+fn read_off(t : Tree, k : Int) : Int =
+  match t with
+  | Leaf => k
+  | Node(l, m, r) => read_off(r, read_off(l, k) * 10 + m)
+  end
+
+fn fold(f : a -> b -> b, z : b, xs : List(a)) : b =
+  match xs with
+  | Nil => z
+  | Cons(x, r) => f(x, fold(f, z, r))
+  end
+
+fn triple(p : (Int, Int, Int)) : Int =
+  match p with
+  | (a, b, c) => a * 100 + b * 10 + c
+  end
+
+fn fst(x : a, y : b) : a = x
+
+fn strmatch(s : String) : Int =
+  match s with
+  | "yes" => 1
+  | "no" => 2
+  | _ => 3
+  end
+
+fn backwards(s : String, n : {v : Int | v >= 0 and v <= string_length(s)}) : String =
+  if n == 0 then "" else char_to_string(string_index(s, n - 1)) + backwards(s, n - 1)
+
+fn spaces(s : String, i : {v : Int | v >= 0 and v <= string_length(s)}) : Int =
+  if i == string_length(s) then 0
+  else (if string_index(s, i) == 32 then 1 else 0) + spaces(s, i + 1)
+
+fn t_arith(u : ()) : Int = 2 + 3 * 4 - 5
+fn t_minus(u : ()) : Int = 10 - 3 - 2
+fn t_neg(u : ()) : Int = - 5 + 2
+fn t_div(u : ()) : Int = div(0 - 7, 2) * 100 + div(7, 0 - 2)
+fn t_less(u : ()) : Int = compare(1, 2)
+fn t_equal(u : ()) : Int = compare(2, 2)
+fn t_greater(u : ()) : Int = compare(3, 2)
+fn t_equality(u : ()) : Int = equality(4, 4)
+fn t_inequality(u : ()) : Int = equality(4, 5)
+fn t_ctt(u : ()) : Int = conditions(true, true)
+fn t_ctf(u : ()) : Int = conditions(true, false)
+fn t_cft(u : ()) : Int = conditions(false, true)
+fn t_cff(u : ()) : Int = conditions(false, false)
+fn t_mb(u : ()) : Int = mb(true) * 10 + mb(false)
+fn t_mb2(u : ()) : Int = mb2(true, false) * 1000 + mb2(false, true) * 100 + mb2(false, false) * 10 + mb2(true, true)
+fn t_order(u : ()) : Int = order(3) * 100 + order(0) * 10 + order(4)
+fn t_colour(u : ()) : Int = colour(Red) * 100 + colour(Green) * 10 + colour(Blue)
+fn t_answer(u : ()) : Int = answer(Two(1, 7)) * 1000 + answer(Two(9, 4)) * 100 + answer(One(3)) * 10 + answer(Nothing)
+fn t_tree(u : ()) : Int = read_off(insert(insert(insert(insert(Leaf, 3), 1), 4), 2), 0)
+fn t_fold(u : ()) : Int = fold(fn (x : Int, k : Int) => x - k, 0, Cons(9, Cons(5, Cons(3, Nil))))
+fn t_triple(u : ()) : Int = triple((1, 2, 3))
+fn t_shadow(u : ()) : Int = let x = 1 in let y = x + 1 in let x = y * 10 in x - y
+fn t_fst(u : ()) : Int = fst(5, 6) - fst(1, true)
+fn t_minmax(u : ()) : Int = min(3, 8) * 10 + max(3, 8)
+fn t_closure(u : ()) : Int = let a = 10 in let f = fn (x : Int) => x - a in let a = 3 in f(a)
+fn t_part(u : ()) : Int = let f = digits(true, false) in f(true, false)
+fn t_bool(u : ()) : Int = let b = 3 < 2 in if b then 1 else 2
+fn t_length(u : ()) : Int = string_length("") * 100 + string_length("a\n\"") * 10 + string_length("å")
+fn t_index(u : ()) : Int = string_index("abc", 0) * 1000 + string_index("å", 1)
+fn t_slice(u : ()) : String = string_slice("abcdef", 1, 4)
+fn t_slice_empty(u : ()) : String = "<" + string_slice("abc", 2, 2) + ">"
+fn t_slice_whole(u : ()) : String = string_slice("åäö", 0, 6)
+fn t_plus(u : ()) : String = "ab" + "c" + "de"
+fn t_char_at(u : ()) : String = char_to_string(65) + char_to_string(65 + 256) + char_to_string(66 - 256)
+fn t_strmatch(u : ()) : Int = strmatch("yes") * 1000 + strmatch("no") * 100 + strmatch("y") * 10 + strmatch("")
+fn t_backwards(u : ()) : String = backwards("abcd", 4)
+fn t_spaces(u : ()) : Int = spaces("a bc  d", 0)
+fn t_partial(u : ()) : Int = let f = string_index("abc") in f(1)
+fn t_value(u : ()) : Int = let f = string_length in f("abcd")
+
+type Chain = | End | Item of Int, Chain
+
+measure count(k : Chain) : {v : Int | v >= 0} =
+  match k with
+  | End => 0
+  | Item(_, r) => 1 + count(r)
+  end
+
+let cap = 5
+fn clamp(n : Int) : Int = if n < 0 then 0 else n
+fn within(n : Int) : Bool = n >= 0 and n < cap
+fn weight(f : Colour) : Int = match f with | Red => 1 | Green => 20 | Blue => 300 end
+fn heavy(f : Colour) : Bool = match f with | Red => false | Green => true | Blue => true end
+
+fn nth(k : Chain, i : {v : Int | v >= 0 and v < count(k)}) : Int =
+  match k with
+  | End => 0
+  | Item(x, r) => if i == 0 then x else nth(r, i - 1)
+  end
+fn shrink(n : Int) : {v : Int | v == clamp(n)} = clamp(n)
+fn take(n : {v : Int | within(v)}) : Int = 100 + n
+fn choose(n : Int) : Int = if within(n) then take(n) else n
+fn lift(f : {v : Colour | weight(v) > 1 and heavy(v)}) : Int = weight(f)
+fn try_lift(f : Colour) : Int = if heavy(f) then lift(f) else 0
+
+fn t_nth(u : ()) : Int = nth(Item(7, Item(8, Item(9, End))), 2)
+fn t_shrink(u : ()) : Int = shrink(0 - 4) * 10 + shrink(3)
+fn t_choose(u : ()) : Int = choose(4) * 100 + choose(5) * 10 + choose(0 - 1)
+fn t_lift(u : ()) : Int = try_lift(Red) + try_lift(Green) * 1000 + try_lift(Blue)
+
+fn emit(io : IO, n : Int) : IO = print(io, int_to_string(n))
+fn main(io : IO) : IO =
+  let io = emit(io, t_arith(())) in
+  let io = emit(io, t_minus(())) in
+  let io = emit(io, t_neg(())) in
+  let io = emit(io, t_div(())) in
+  let io = emit(io, t_less(())) in
+  let io = emit(io, t_equal(())) in
+  let io = emit(io, t_greater(())) in
+  let io = emit(io, t_equality(())) in
+  let io = emit(io, t_inequality(())) in
+  let io = emit(io, t_ctt(())) in
+  let io = emit(io, t_ctf(())) in
+  let io = emit(io, t_cft(())) in
+  let io = emit(io, t_cff(())) in
+  let io = emit(io, t_mb(())) in
+  let io = emit(io, t_mb2(())) in
+  let io = emit(io, t_order(())) in
+  let io = emit(io, t_colour(())) in
+  let io = emit(io, t_answer(())) in
+  let io = emit(io, t_tree(())) in
+  let io = emit(io, t_fold(())) in
+  let io = emit(io, t_triple(())) in
+  let io = emit(io, t_shadow(())) in
+  let io = emit(io, t_fst(())) in
+  let io = emit(io, t_minmax(())) in
+  let io = emit(io, t_closure(())) in
+  let io = emit(io, t_part(())) in
+  let io = emit(io, t_bool(())) in
+  let io = emit(io, t_length(())) in
+  let io = emit(io, t_index(())) in
+  let io = print(io, t_slice(())) in
+  let io = print(io, t_slice_empty(())) in
+  let io = print(io, t_slice_whole(())) in
+  let io = print(io, t_plus(())) in
+  let io = print(io, t_char_at(())) in
+  let io = emit(io, t_strmatch(())) in
+  let io = print(io, t_backwards(())) in
+  let io = emit(io, t_spaces(())) in
+  let io = emit(io, t_partial(())) in
+  let io = emit(io, t_value(())) in
+  let io = emit(io, t_nth(())) in
+  let io = emit(io, t_shrink(())) in
+  let io = emit(io, t_choose(())) in
+  emit(io, t_lift(()))

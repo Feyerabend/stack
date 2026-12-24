@@ -1,0 +1,3 @@
+:let untr = (\t. truncrec Bool Bool (\y. y : Π(_ : Bool). Bool) t : Π(_ : trunc Bool). Bool)
+:let IsT = (\b. boolrec (\_. Type : Π(_ : Bool). Type_1) Unit Empty b : Π(_ : Bool). Type)
+:let bad_trunc = (J (trunc Bool) (trint Bool true) (\y p. IsT (untr y) : Π(y : trunc Bool). Π(p : Id (trunc Bool) (trint Bool true) y). Type) star (trint Bool false) (squash Bool (trint Bool true) (trint Bool false)) : Empty)

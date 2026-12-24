@@ -31,7 +31,7 @@ FORK   = ROOT / "src"
 EXTENDED: dict[str, str] = {
     "tree.py":        "TRefine and MeasureDecl: refined types and measures",
     "parser.py":      "refined types, and `measure`",
-    "infer.py":       "erases refinements; stricter rules for impls, `let` order, imports and names",
+    "infer.py":       "erases refinements; stricter rules for impls, Copy, `let` order, imports and names",
     "typed_tree.py":  "which type variable each parameter of a type is, and the type of a constructor",
     "cek.py":         "`min` and `max`; `==` and `<` on strings and data; Floats of 32 bits; imports once",
     "asm.py":         "a Float too big for 32 bits written as inf",

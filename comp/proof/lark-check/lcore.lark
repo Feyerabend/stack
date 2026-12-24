@@ -1,0 +1,113 @@
+module Lcore
+
+(* Theorems that lcore checks too: names that mean something else in lcore, functions with type
+   parameters, functions as arguments, truth values, and cases inside an induction. *)
+
+type Tree a = | Leaf | Node of Tree(a), a, Tree(a)
+type Colour = | Red | Green | Blue
+
+fn sym(base : List(a), loop : List(a)) : List(a) =
+  match base with
+  | Nil => loop
+  | Cons(h, t) => Cons(h, sym(t, loop))
+  end
+
+fn snoc(x : a, xs : List(a)) : List(a) =
+  match xs with
+  | Nil => Cons(x, Nil)
+  | Cons(h, t) => Cons(h, snoc(x, t))
+  end
+
+fn map(f : a -> b, xs : List(a)) : List(b) =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => Cons(f(h), map(f, t))
+  end
+
+fn flip(b : Bool) : Bool = if b then false else true
+fn next(c : Colour) : Colour = match c with | Red => Green | Green => Blue | _ => Red end
+fn all(p : a -> Bool, xs : List(a)) : Bool =
+  match xs with
+  | Nil => true
+  | Cons(h, t) => if p(h) then all(p, t) else false
+  end
+fn both(a : Bool, b : Bool) : Bool = a and b
+fn flat(t : Tree(a)) : List(a) =
+  match t with
+  | Leaf => Nil
+  | Node(l, x, r) => sym(flat(l), Cons(x, flat(r)))
+  end
+fn tmap(f : a -> b, t : Tree(a)) : Tree(b) =
+  match t with
+  | Leaf => Leaf
+  | Node(l, x, r) => Node(tmap(f, l), f(x), tmap(f, r))
+  end
+fn drop2(xs : List(a)) : List(a) =
+  match xs with
+  | Nil => Nil
+  | Cons(_, t) => match t with | Nil => Nil | Cons(_, u) => u end
+  end
+fn dup(x : a) : (a, a) = let y = x in (y, x)
+fn zip2(p : (List(Int), Bool)) : List(Int) = match p with | (xs, b) => if b then xs else sym(xs, xs) end
+
+(*|
+theorem flip_flip(b : Bool) : flip(flip(b)) = b
+  by cases b with | true => compute | false => compute end
+
+theorem next_three(c : Colour) : next(next(next(c))) = c
+  by cases c with | Red => compute | Green => compute | Blue => compute end
+
+theorem sym_nil(t : List(Bool)) : sym(t, Nil) = t
+  by induction t with | Nil => compute | Cons(h, t) => compute, rewrite sym_nil(t) end
+
+theorem sym_assoc(h : List(Bool), t : List(Bool), z : List(Bool)) : sym(sym(h, t), z) = sym(h, sym(t, z))
+  by induction h with | Nil => compute | Cons(z1, x) => compute, rewrite sym_assoc(x, t, z) end
+
+theorem snoc_sym(x : Bool, h : List(Bool), t : List(Bool)) : snoc(x, sym(h, t)) = sym(h, snoc(x, t))
+  by induction h with | Nil => compute | Cons(_, u) => compute, rewrite snoc_sym(x, u, t) end
+
+theorem map_sym(f : Int -> Bool, xs : List(Int), ys : List(Int)) :
+    map(f, sym(xs, ys)) = sym(map(f, xs), map(f, ys))
+  by induction xs with | Nil => compute | Cons(_, t) => compute, rewrite map_sym(f, t, ys) end
+
+theorem all_sym(p : Int -> Bool, xs : List(Int), ys : List(Int)) :
+    all(p, sym(xs, ys)) = both(all(p, xs), all(p, ys))
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, cases p(h) with
+      | true => compute, rewrite all_sym(p, t, ys), compute
+      | false => compute
+      end
+  end
+
+theorem flat_tmap(f : Int -> Bool, t : Tree(Int)) : flat(tmap(f, t)) = map(f, flat(t))
+  by induction t with
+  | Leaf => compute
+  | Node(l, x, r) => compute, rewrite map_sym(f, flat(l), Cons(x, flat(r))), compute,
+      rewrite flat_tmap(f, l), rewrite flat_tmap(f, r)
+  end
+
+theorem drop_two(xs : List(Int), x : Int, y : Int) : drop2(Cons(x, Cons(y, xs))) = xs
+  by compute
+
+theorem drop_first(xs : List(Int), x : Int) : drop2(Cons(x, xs)) = drop2(Cons(-3, xs))
+  by cases xs with | Nil => compute | Cons(_, _) => compute end
+
+theorem dup_same(b : Bool) : dup(b) = (b, b)
+  by compute
+
+theorem map_flip(xs : List(Bool)) : map(flip, map(flip, xs)) = xs
+  by induction xs with | Nil => compute | Cons(h, t) => compute, rewrite flip_flip(h), rewrite map_flip(t) end
+
+theorem zip_true(xs : List(Int)) : zip2((sym(xs, Nil), true)) = sym(xs, Nil)
+  by compute
+
+theorem sym_nil_sym(xs : List(Int), ys : List(Int)) : sym(sym(xs, Nil), ys) = sym(xs, ys)
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => cases t with
+     | Nil => compute
+     | Cons(a, u) => compute, rewrite sym_nil_sym(t, ys)
+     end
+  end
+|*)

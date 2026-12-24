@@ -49,7 +49,7 @@ constructor such as `Ok` in another type takes as many fields as the builtin one
 
 ### `fixtures/` — the corpus, in safe/unsafe pairs
 
-167 programs, most in pairs: a **safe** program that should check, and a
+177 programs, most in pairs: a **safe** program that should check, and a
 **mutant** of it carrying one real bug that must *not*. A verifier is only as good
 as the programs it rejects, so both halves matter, and the expected verdict of
 every file is pinned in the harness as a count — how many obligations were
@@ -105,7 +105,7 @@ proved, and what it is like to have a machine reject your first three attempts.
 make            # the targets, with what each one shows
 
 # the refinement checker (Python only, no build)
-make prove      # check all 167 fixtures against their pinned verdicts
+make prove      # check all 177 fixtures against their pinned verdicts
 make adversary  # generate adversarial programs and try to fool the checker
 make solver     # fuzz the from-scratch solver against brute force
 

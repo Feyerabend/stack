@@ -13,6 +13,10 @@ type Dot = | Dot
 
 type Bar = | Bar of Int
 
+impl Copy for Dot = {}
+
+impl Copy for Bar = {}
+
 impl Count for Dot = {
   fn count(d) = 5
 }

@@ -1,0 +1,17 @@
+(* A minus sign may only stand before a number. *)
+
+module Minus
+
+fn integer(x : Int) : Int = -x
+
+fn floating(x : Float) : Float = -x
+
+fn inside(x : Float) : Float = x + -x
+
+fn bad_bool(x : Bool) : Bool = -x
+
+fn bad_string(x : String) : String = x + -x
+
+fn bad_tuple(x : (Int, Int)) : (Int, Int) = -x
+
+fn bad_unknown(x : t) : t = -x

@@ -1,0 +1,63 @@
+(* What the translation cannot handle is to be called outside, not get a verdict. *)
+module Outside
+
+type IntList = | Empty | Link of Int, IntList
+
+(* An own string_length does not mean the length, and a recursive function cannot be unfolded. *)
+fn out_own(s : {v : String | string_length(v) > 0}) : Int = 1
+
+fn string_length(s : String) : Int =
+  match s with
+  | "" => 0
+  | _ => string_length("")
+  end
+
+fn out_own_after(s : {v : String | string_length(v) > 0}) : Int = 1
+
+fn out_equal(a : String, b : String) : Bool = a == b
+
+fn out_unequal(a : String) : Int = if a != "x" then 1 else 0
+
+fn out_less(a : String, b : String) : Bool = a < b
+
+fn out_expression(s : String, i : {v : Int | v < string_length(s + "x")}) : Int = i
+
+measure out_below(xs : IntList, n : Int) : Bool =
+  match xs with
+  | Empty => true
+  | Link(x, r) => x < n and out_below(r, n)
+  end
+
+measure out_ascending(xs : IntList) : Bool =
+  match xs with
+  | Empty => true
+  | Link(x, r) => match r with | Empty => true | Link(y, _) => x <= y and out_ascending(r) end
+  end
+
+measure out_square(xs : IntList) : Int =
+  match xs with
+  | Empty => 0
+  | Link(x, r) => x * x + out_square(r)
+  end
+
+measure len(xs : IntList) : Int =
+  match xs with
+  | Empty => 0
+  | Link(_, r) => 1 + len(r)
+  end
+
+fn out_measured(xs : {v : IntList | out_below(v, 3)}) : Int = 1
+
+fn out_constructor(x : {v : Int | v < len(Link(v, Empty))}) : Int = x
+
+fn out_quotient(n : {v : Int | v / 2 > 0}) : Int = n
+
+fn out_chosen(f : Int -> Int, n : {v : Int | f(v) > 0}) : Int = n
+
+type Box = | Box of Float
+
+(* Checked even if no condition uses the measure. *)
+measure out_floating(b : Box) : Int =
+  match b with
+  | Box(g) => g
+  end

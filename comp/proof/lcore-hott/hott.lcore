@@ -1,0 +1,118 @@
+-- ua and S1 in use: univalence that computes, and the loop space of the circle.
+--
+-- Axioms in the proof: ua, uabeta, funext, loop, S1indloop, S1recloop.
+-- Run with ./run.sh
+
+-- ── Paths ────────────────────────────────────────────────────────────────────
+
+:let trans = (\A x y z p q. J A y (\w _. Id A x w : Π(w : A). Id A y w → Type) p z q : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Id A x y → Id A y z → Id A x z)
+:let sym = (\A x y p. J A x (\w _. Id A w x : Π(w : A). Id A x w → Type) (refl x) y p : Π(A : Type). Π(x : A). Π(y : A). Id A x y → Id A y x)
+:let ap = (\A B f x y p. J A x (\w _. Id B (f x) (f w) : Π(w : A). Id A x w → Type) (refl (f x)) y p : Π(A : Type). Π(B : Type). Π(f : A → B). Π(x : A). Π(y : A). Id A x y → Id B (f x) (f y))
+
+-- tr: transport in a family P. coe: transport along an identity between types.
+:let tr = (\A P x y p u. J A x (\w _. P w : Π(w : A). Id A x w → Type) u y p : Π(A : Type). Π(P : A → Type). Π(x : A). Π(y : A). Id A x y → P x → P y)
+:let coe = (\A B p u. J Type A (\X _. X : Π(X : Type). Id Type A X → Type) u B p : Π(A : Type). Π(B : Type). Id Type A B → A → B)
+:let coeeq = (\A B p q h u. J (Id Type A B) p (\r _. Id B (coe A B p u) (coe A B r u) : Π(r : Id Type A B). Id (Id Type A B) p r → Type) (refl (coe A B p u)) q h : Π(A : Type). Π(B : Type). Π(p : Id Type A B). Π(q : Id Type A B). Id (Id Type A B) p q → Π(u : A). Id B (coe A B p u) (coe A B q u))
+
+-- trans (trans q (sym p)) p = q, and trans (sym p) p = refl
+:let cancelr = (\a x y p. J S1 x (\w r. Π(q : Id S1 a w). Id (Id S1 a w) (trans S1 a x w (trans S1 a w x q (sym S1 x w r)) r) q : Π(w : S1). Id S1 x w → Type) (\q. refl q) y p : Π(a : S1). Π(x : S1). Π(y : S1). Π(p : Id S1 x y). Π(q : Id S1 a y). Id (Id S1 a y) (trans S1 a x y (trans S1 a y x q (sym S1 x y p)) p) q)
+:let syml = (\x y p. J S1 x (\w r. Id (Id S1 w w) (trans S1 w x w (sym S1 x w r) r) (refl w) : Π(w : S1). Id S1 x w → Type) (refl (refl x)) y p : Π(x : S1). Π(y : S1). Π(p : Id S1 x y). Id (Id S1 y y) (trans S1 y x y (sym S1 x y p) p) (refl y))
+
+-- ── Univalence on ordinary types ─────────────────────────────────────────────
+
+:let Qinv = (\A B. Σ(f : A → B). Σ(g : B → A). Σ(_ : Π(b : B). Id B (f (g b)) b). Π(a : A). Id A (g (f a)) a : Type → Type → Type)
+
+:let not = (\b. boolrec (\_. Bool : Bool → Type) false true b : Bool → Bool)
+:let notnot = (\b. boolrec (\c. Id Bool (not (not c)) c : Bool → Type) (refl true) (refl false) b : Π(b : Bool). Id Bool (not (not b)) b)
+:let notE = ((not, (not, (notnot, notnot))) : Qinv Bool Bool)
+:let notPath = (ua lzero Bool Bool notE : Id Type Bool Bool)
+
+-- transport along the negation turns true into false
+:let flip = (uabeta lzero Bool Bool notE true : Id Bool (coe Bool Bool notPath true) false)
+
+-- so Bool = Bool is proved in two different ways, and Type is not a set
+:let truefalse = (\h. J Bool true (\b _. boolrec (\_. Type : Bool → Type_1) Unit Empty b : Π(b : Bool). Id Bool true b → Type) star false h : Id Bool true false → Empty)
+:let typenotset = (\h. truefalse (trans Bool true (coe Bool Bool notPath true) false (sym Bool (coe Bool Bool notPath true) true (coeeq Bool Bool notPath (refl Bool) h true)) flip) : Id (Id Type Bool Bool) notPath (refl Bool) → Empty)
+
+-- ── The integers: pos n = n, neg n = -(n+1) ──────────────────────────────────
+
+:let Z = (Sum Nat Nat : Type)
+:let pos = (\n. inl n : Nat → Z)
+:let neg = (\n. inr n : Nat → Z)
+:let succZ = (\z. case (\_. Z : Z → Type) (\n. pos (succ n) : Nat → Z) (\n. natrec (\_. Z : Nat → Type) (pos zero) (\m _. neg m : Nat → Z → Z) n : Nat → Z) z : Z → Z)
+:let predZ = (\z. case (\_. Z : Z → Type) (\n. natrec (\_. Z : Nat → Type) (neg zero) (\m _. pos m : Nat → Z → Z) n : Nat → Z) (\n. neg (succ n) : Nat → Z) z : Z → Z)
+:let succpred = (\z. case (\w. Id Z (succZ (predZ w)) w : Z → Type) (\n. natrec (\k. Id Z (succZ (predZ (pos k))) (pos k) : Nat → Type) (refl (pos zero)) (\m _. refl (pos (succ m)) : Π(m : Nat). Id Z (succZ (predZ (pos m))) (pos m) → Id Z (succZ (predZ (pos (succ m)))) (pos (succ m))) n : Π(n : Nat). Id Z (succZ (predZ (pos n))) (pos n)) (\n. refl (neg n) : Π(n : Nat). Id Z (succZ (predZ (neg n))) (neg n)) z : Π(z : Z). Id Z (succZ (predZ z)) z)
+:let predsucc = (\z. case (\w. Id Z (predZ (succZ w)) w : Z → Type) (\n. refl (pos n) : Π(n : Nat). Id Z (predZ (succZ (pos n))) (pos n)) (\n. natrec (\k. Id Z (predZ (succZ (neg k))) (neg k) : Nat → Type) (refl (neg zero)) (\m _. refl (neg (succ m)) : Π(m : Nat). Id Z (predZ (succZ (neg m))) (neg m) → Id Z (predZ (succZ (neg (succ m)))) (neg (succ m))) n : Π(n : Nat). Id Z (predZ (succZ (neg n))) (neg n)) z : Π(z : Z). Id Z (predZ (succZ z)) z)
+:let succE = ((succZ, (predZ, (succpred, predsucc))) : Qinv Z Z)
+:let succPath = (ua lzero Z Z succE : Id Type Z Z)
+
+-- ── The universal cover ──────────────────────────────────────────────────────
+
+:let code = (\x. S1rec Type Z succPath x : S1 → Type)
+:let apcode = (\y p. J S1 base (\w _. Id Type Z (code w) : Π(w : S1). Id S1 base w → Type_1) (refl Z) y p : Π(y : S1). Id S1 base y → Id Type Z (code y))
+:let trcoe = (\y p u. J S1 base (\w q. Id (code w) (tr S1 code base w q u) (coe Z (code w) (apcode w q) u) : Π(w : S1). Id S1 base w → Type) (refl u) y p : Π(y : S1). Π(p : Id S1 base y). Π(u : Z). Id (code y) (tr S1 code base y p u) (coe Z (code y) (apcode y p) u))
+
+-- one turn around the circle adds one
+:let trloop = (\z. trans Z (tr S1 code base base loop z) (coe Z Z (apcode base loop) z) (succZ z) (trcoe base loop z) (trans Z (coe Z Z (apcode base loop) z) (coe Z Z succPath z) (succZ z) (coeeq Z Z (apcode base loop) succPath (S1recloop (lsuc lzero) Type Z succPath) z) (uabeta lzero Z Z succE z)) : Π(z : Z). Id Z (tr S1 code base base loop z) (succZ z))
+
+-- one turn backwards subtracts one
+:let trsym = (\x y p u. J S1 x (\w r. Id (code x) (tr S1 code w x (sym S1 x w r) (tr S1 code x w r u)) u : Π(w : S1). Id S1 x w → Type) (refl u) y p : Π(x : S1). Π(y : S1). Π(p : Id S1 x y). Π(u : code x). Id (code x) (tr S1 code y x (sym S1 x y p) (tr S1 code x y p u)) u)
+:let back = (tr S1 code base base (sym S1 base base loop) : Z → Z)
+:let trloopinv = (\z. trans Z (back z) (back (tr S1 code base base loop (predZ z))) (predZ z) (sym Z (back (tr S1 code base base loop (predZ z))) (back z) (ap Z Z back (tr S1 code base base loop (predZ z)) z (trans Z (tr S1 code base base loop (predZ z)) (succZ (predZ z)) z (trloop (predZ z)) (succpred z)))) (trsym base base loop (predZ z)) : Π(z : Z). Id Z (back z) (predZ z))
+
+-- ── Encoding and decoding ────────────────────────────────────────────────────
+
+:let Omega = (Id S1 base base : Type)
+:let encode = (\x p. tr S1 code base x p (pos zero) : Π(x : S1). Id S1 base x → code x)
+:let loopN = (\n. natrec (\_. Omega : Nat → Type) (refl base) (\_ q. trans S1 base base base q loop : Nat → Omega → Omega) n : Nat → Omega)
+:let loopM = (\n. natrec (\_. Omega : Nat → Type) (sym S1 base base loop) (\_ q. trans S1 base base base q (sym S1 base base loop) : Nat → Omega → Omega) n : Nat → Omega)
+:let loopZ = (\z. case (\_. Omega : Z → Type) loopN loopM z : Z → Omega)
+:let loopsucc = (\z. case (\w. Id Omega (trans S1 base base base (loopZ w) loop) (loopZ (succZ w)) : Z → Type) (\n. refl (loopN (succ n)) : Π(n : Nat). Id Omega (trans S1 base base base (loopZ (pos n)) loop) (loopZ (succZ (pos n)))) (\n. natrec (\k. Id Omega (trans S1 base base base (loopZ (neg k)) loop) (loopZ (succZ (neg k))) : Nat → Type) (syml base base loop) (\m _. cancelr base base base loop (loopM m) : Π(m : Nat). Id Omega (trans S1 base base base (loopZ (neg m)) loop) (loopZ (succZ (neg m))) → Id Omega (trans S1 base base base (loopZ (neg (succ m))) loop) (loopZ (succZ (neg (succ m))))) n : Π(n : Nat). Id Omega (trans S1 base base base (loopZ (neg n)) loop) (loopZ (succZ (neg n)))) z : Π(z : Z). Id Omega (trans S1 base base base (loopZ z) loop) (loopZ (succZ z)))
+
+-- transport in the family code x → (base = x)
+:let Dec = (\x. code x → Id S1 base x : S1 → Type)
+:let trfun = (\y p f. J S1 base (\w r. Π(g : Dec w). (Π(z : Z). Id (Id S1 base w) (trans S1 base base w (f z) r) (g (tr S1 code base w r z))) → Id (Dec w) (tr S1 Dec base w r f) g : Π(w : S1). Id S1 base w → Type) (\g h. funext Z (\_. Omega) f g h) y p : Π(y : S1). Π(p : Id S1 base y). Π(f : Dec base). Π(g : Dec y). (Π(z : Z). Id (Id S1 base y) (trans S1 base base y (f z) p) (g (tr S1 code base y p z))) → Id (Dec y) (tr S1 Dec base y p f) g)
+
+:let decode = (\x. S1ind Dec loopZ (trfun base loop loopZ loopZ (\z. trans Omega (trans S1 base base base (loopZ z) loop) (loopZ (succZ z)) (loopZ (tr S1 code base base loop z)) (loopsucc z) (ap Z Omega loopZ (succZ z) (tr S1 code base base loop z) (sym Z (tr S1 code base base loop z) (succZ z) (trloop z))))) x : Π(x : S1). code x → Id S1 base x)
+
+-- decode after encoding: the path comes back
+:let decenc = (\x p. J S1 base (\w q. Id (Id S1 base w) (decode w (encode w q)) q : Π(w : S1). Id S1 base w → Type) (refl (refl base)) x p : Π(x : S1). Π(p : Id S1 base x). Id (Id S1 base x) (decode x (encode x p)) p)
+
+-- to walk loopZ b from a is to add b to a
+:let addZ = (\a b. case (\_. Z : Z → Type) (\n. natrec (\_. Z : Nat → Type) a (\_ r. succZ r : Nat → Z → Z) n : Nat → Z) (\n. natrec (\_. Z : Nat → Type) (predZ a) (\_ r. predZ r : Nat → Z → Z) n : Nat → Z) b : Z → Z → Z)
+:let trtrans = (\y q z p u. J S1 y (\w r. Id (code w) (tr S1 code base w (trans S1 base y w q r) u) (tr S1 code y w r (tr S1 code base y q u)) : Π(w : S1). Id S1 y w → Type) (refl (tr S1 code base y q u)) z p : Π(y : S1). Π(q : Id S1 base y). Π(z : S1). Π(p : Id S1 y z). Π(u : Z). Id (code z) (tr S1 code base z (trans S1 base y z q p) u) (tr S1 code y z p (tr S1 code base y q u)))
+:let walk = (\p a. tr S1 code base base p a : Omega → Z → Z)
+:let walkN = (\a n. natrec (\k. Id Z (walk (loopN k) a) (addZ a (pos k)) : Nat → Type) (refl a) (\m h. trans Z (walk (loopN (succ m)) a) (walk loop (walk (loopN m) a)) (succZ (addZ a (pos m))) (trtrans base (loopN m) base loop a) (trans Z (walk loop (walk (loopN m) a)) (walk loop (addZ a (pos m))) (succZ (addZ a (pos m))) (ap Z Z (walk loop) (walk (loopN m) a) (addZ a (pos m)) h) (trloop (addZ a (pos m)))) : Π(m : Nat). Id Z (walk (loopN m) a) (addZ a (pos m)) → Id Z (walk (loopN (succ m)) a) (addZ a (pos (succ m)))) n : Π(a : Z). Π(n : Nat). Id Z (walk (loopN n) a) (addZ a (pos n)))
+:let walkM = (\a n. natrec (\k. Id Z (walk (loopM k) a) (addZ a (neg k)) : Nat → Type) (trloopinv a) (\m h. trans Z (walk (loopM (succ m)) a) (back (walk (loopM m) a)) (predZ (addZ a (neg m))) (trtrans base (loopM m) base (sym S1 base base loop) a) (trans Z (back (walk (loopM m) a)) (back (addZ a (neg m))) (predZ (addZ a (neg m))) (ap Z Z back (walk (loopM m) a) (addZ a (neg m)) h) (trloopinv (addZ a (neg m)))) : Π(m : Nat). Id Z (walk (loopM m) a) (addZ a (neg m)) → Id Z (walk (loopM (succ m)) a) (addZ a (neg (succ m)))) n : Π(a : Z). Π(n : Nat). Id Z (walk (loopM n) a) (addZ a (neg n)))
+:let walkZ = (\a b. case (\w. Id Z (walk (loopZ w) a) (addZ a w) : Z → Type) (walkN a) (walkM a) b : Π(a : Z). Π(b : Z). Id Z (walk (loopZ b) a) (addZ a b))
+
+-- 0 + b = b
+:let addzerol = (\b. case (\w. Id Z (addZ (pos zero) w) w : Z → Type) (\n. natrec (\k. Id Z (addZ (pos zero) (pos k)) (pos k) : Nat → Type) (refl (pos zero)) (\m h. ap Z Z succZ (addZ (pos zero) (pos m)) (pos m) h : Π(m : Nat). Id Z (addZ (pos zero) (pos m)) (pos m) → Id Z (addZ (pos zero) (pos (succ m))) (pos (succ m))) n : Π(n : Nat). Id Z (addZ (pos zero) (pos n)) (pos n)) (\n. natrec (\k. Id Z (addZ (pos zero) (neg k)) (neg k) : Nat → Type) (refl (neg zero)) (\m h. ap Z Z predZ (addZ (pos zero) (neg m)) (neg m) h : Π(m : Nat). Id Z (addZ (pos zero) (neg m)) (neg m) → Id Z (addZ (pos zero) (neg (succ m))) (neg (succ m))) n : Π(n : Nat). Id Z (addZ (pos zero) (neg n)) (neg n)) b : Π(b : Z). Id Z (addZ (pos zero) b) b)
+
+-- encode after decoding: the number comes back
+:let encdec = (\b. trans Z (encode base (loopZ b)) (addZ (pos zero) b) b (walkZ (pos zero) b) (addzerol b) : Π(b : Z). Id Z (encode base (loopZ b)) b)
+
+-- ── The result ───────────────────────────────────────────────────────────────
+
+-- the loops on the circle are the integers
+:let loopsE = ((encode base, (loopZ, (encdec, decenc base))) : Qinv Omega Z)
+:let loopsAreZ = (ua lzero Omega Z loopsE : Id Type Omega Z)
+
+-- and to compose loops is to add
+:let hom = (\p q. trans Z (encode base (trans S1 base base base p q)) (walk q (encode base p)) (addZ (encode base p) (encode base q)) (trtrans base p base q (pos zero)) (trans Z (walk q (encode base p)) (walk (loopZ (encode base q)) (encode base p)) (addZ (encode base p) (encode base q)) (ap Omega Z (\r. walk r (encode base p)) q (loopZ (encode base q)) (sym Omega (loopZ (encode base q)) q (decenc base q))) (walkZ (encode base p) (encode base q))) : Π(p : Omega). Π(q : Omega). Id Z (encode base (trans S1 base base base p q)) (addZ (encode base p) (encode base q)))
+
+-- loop cannot be contracted
+:let posne = (\h. J Z (pos (succ zero)) (\z _. case (\_. Type : Z → Type_1) (\n. natrec (\_. Type : Nat → Type_1) Empty (\_ _. Unit : Nat → Type → Type) n : Nat → Type) (\_. Unit : Nat → Type) z : Π(z : Z). Id Z (pos (succ zero)) z → Type) star (pos zero) h : Id Z (pos (succ zero)) (pos zero) → Empty)
+:let loopne = (\h. posne (trans Z (pos (succ zero)) (encode base loop) (pos zero) (sym Z (encode base loop) (pos (succ zero)) (trloop (pos zero))) (ap Omega Z (encode base) loop (refl base) h)) : Id Omega loop (refl base) → Empty)
+
+-- ── S1recloop follows from S1indloop ─────────────────────────────────────────
+-- A recursor defined with S1ind satisfies the same rule without S1recloop.
+
+:let apO = (\B f y p. J S1 base (\w _. Id B (f base) (f w) : Π(w : S1). Id S1 base w → Type) (refl (f base)) y p : Π(B : Type). Π(f : S1 → B). Π(y : S1). Id S1 base y → Id B (f base) (f y))
+:let trconst = (\B u y p. J S1 base (\w r. Id B (tr S1 (\_. B) base w r u) u : Π(w : S1). Id S1 base w → Type) (refl u) y p : Π(B : Type). Π(u : B). Π(y : S1). Π(p : Id S1 base y). Id B (tr S1 (\_. B) base y p u) u)
+:let apd = (\B f y p. J S1 base (\w r. Id B (tr S1 (\_. B) base w r (f base)) (f w) : Π(w : S1). Id S1 base w → Type) (refl (f base)) y p : Π(B : Type). Π(f : S1 → B). Π(y : S1). Π(p : Id S1 base y). Id B (tr S1 (\_. B) base y p (f base)) (f y))
+:let apdconst = (\B f y p. J S1 base (\w r. Id (Id B (tr S1 (\_. B) base w r (f base)) (f w)) (apd B f w r) (trans B (tr S1 (\_. B) base w r (f base)) (f base) (f w) (trconst B (f base) w r) (apO B f w r)) : Π(w : S1). Id S1 base w → Type) (refl (refl (f base))) y p : Π(B : Type). Π(f : S1 → B). Π(y : S1). Π(p : Id S1 base y). Id (Id B (tr S1 (\_. B) base y p (f base)) (f y)) (apd B f y p) (trans B (tr S1 (\_. B) base y p (f base)) (f base) (f y) (trconst B (f base) y p) (apO B f y p)))
+:let lunit = (\A x y p. J A x (\w r. Id (Id A x w) (trans A x x w (refl x) r) r : Π(w : A). Id A x w → Type) (refl (refl x)) y p : Π(A : Type). Π(x : A). Π(y : A). Π(p : Id A x y). Id (Id A x y) (trans A x x y (refl x) p) p)
+:let cancell = (\A x y z c. J A x (\w r. Π(p : Id A w z). Π(q : Id A w z). Id (Id A x z) (trans A x w z r p) (trans A x w z r q) → Id (Id A w z) p q : Π(w : A). Id A x w → Type) (\p q h. trans (Id A x z) p (trans A x x z (refl x) p) q (sym (Id A x z) (trans A x x z (refl x) p) p (lunit A x z p)) (trans (Id A x z) (trans A x x z (refl x) p) (trans A x x z (refl x) q) q h (lunit A x z q))) y c : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Π(c : Id A x y). Π(p : Id A y z). Π(q : Id A y z). Id (Id A x z) (trans A x y z c p) (trans A x y z c q) → Id (Id A y z) p q)
+:let recd = (\B b q s. S1ind (\_. B : S1 → Type) b (trans B (tr S1 (\_. B) base base loop b) b b (trconst B b base loop) q) s : Π(B : Type). Π(b : B). Id B b b → S1 → B)
+:let recdloop = (\B b q. cancell B (tr S1 (\_. B) base base loop b) b b (trconst B b base loop) (apO B (recd B b q) base loop) q (trans (Id B (tr S1 (\_. B) base base loop b) b) (trans B (tr S1 (\_. B) base base loop b) b b (trconst B b base loop) (apO B (recd B b q) base loop)) (apd B (recd B b q) base loop) (trans B (tr S1 (\_. B) base base loop b) b b (trconst B b base loop) q) (sym (Id B (tr S1 (\_. B) base base loop b) b) (apd B (recd B b q) base loop) (trans B (tr S1 (\_. B) base base loop b) b b (trconst B b base loop) (apO B (recd B b q) base loop)) (apdconst B (recd B b q) base loop)) (S1indloop lzero (\_. B) b (trans B (tr S1 (\_. B) base base loop b) b b (trconst B b base loop) q))) : Π(B : Type). Π(b : B). Π(q : Id B b b). Id (Id B b b) (apO B (recd B b q) base loop) q)

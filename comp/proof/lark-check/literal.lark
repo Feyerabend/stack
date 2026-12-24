@@ -1,0 +1,4 @@
+(* The length of a string in a condition is counted in bytes. Lark's own checker does not read the condition. *)
+module Literal
+
+fn byte_index(i : {v : Int | v < 2}) : {v : Int | v < string_length("å")} = i

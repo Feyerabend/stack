@@ -1,0 +1,8 @@
+(* An own string_length replaces the built-in one, even before its definition. *)
+module Own
+
+fn before(u : ()) : {v : Int | v == 7} = string_length("ab")
+
+fn string_length(s : String) : {v : Int | v == 7} = 7
+
+fn after(u : ()) : {v : Int | v >= 7} = string_length("ab")

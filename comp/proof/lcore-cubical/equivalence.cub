@@ -1,0 +1,16 @@
+-- Equivalences. Used by demo.cub and hott.cub.
+
+-- Equivalences: a function where every fibre can be contracted to a point
+:let fiber = (\A B f y. Σ(x : A). Path B y (f x) : Π(A : Type). Π(B : Type). (A → B) → B → Type)
+:let isContr = (\A. Σ(x : A). Π(y : A). Path A x y : Type → Type)
+:let isEquiv = (\A B f. Π(y : B). isContr (fiber A B f y) : Π(A : Type). Π(B : Type). (A → B) → Type)
+:let Equiv = (\A B. Σ(f : A → B). isEquiv A B f : Type → Type → Type)
+:let idEquiv = (\A. (\x. x, \y. ((y, <i> y), \u. <i> (snd u @ i, <j> snd u @ (i ∧ j)))) : Π(A : Type). Equiv A A)
+
+-- A function with an inverse is an equivalence
+:let Iso = (\A B. Σ(f : A → B). Σ(g : B → A). Σ(s : Π(b : B). Path B (f (g b)) b). Π(a : A). Path A (g (f a)) a : Type → Type → Type)
+:let isoSide = (\A B f g t y x p. <i> hcomp A [~i → <k> g y, i → <k> t x @ k] (g (p @ i)) : Π(A : Type). Π(B : Type). Π(f : A → B). Π(g : B → A). Π(t : Π(a : A). Path A (g (f a)) a). Π(y : B). Π(x : A). Path B y (f x) → Path A (g y) x)
+:let isoFill = (\A B f g t y x p. <i> <j> hcomp A [~i → <k> g y, i → <k> t x @ (j ∧ k), ~j → <k> g (p @ i)] (g (p @ i)) : Π(A : Type). Π(B : Type). Π(f : A → B). Π(g : B → A). Π(t : Π(a : A). Path A (g (f a)) a). Π(y : B). Π(x : A). Π(p : Path B y (f x)). PathP (<i> Path A (g (p @ i)) (isoSide A B f g t y x p @ i)) (<j> g y) (t x))
+:let isoBase = (\A B f g t y x x' p p'. <i> hcomp A [~i → <k> isoSide A B f g t y x p @ k, i → <k> isoSide A B f g t y x' p' @ k] (g y) : Π(A : Type). Π(B : Type). Π(f : A → B). Π(g : B → A). Π(t : Π(a : A). Path A (g (f a)) a). Π(y : B). Π(x : A). Π(x' : A). Path B y (f x) → Path B y (f x') → Path A x x')
+:let isoSq = (\A B f g t y x x' p p'. <i> <j> hcomp A [~i → <k> isoFill A B f g t y x p @ j @ ~k, i → <k> isoFill A B f g t y x' p' @ j @ ~k, ~j → <k> g y, j → <k> t (isoBase A B f g t y x x' p p' @ i) @ ~k] (hcomp A [~i → <k> isoSide A B f g t y x p @ (j ∧ k), i → <k> isoSide A B f g t y x' p' @ (j ∧ k), ~j → <k> g y] (g y)) : Π(A : Type). Π(B : Type). Π(f : A → B). Π(g : B → A). Π(t : Π(a : A). Path A (g (f a)) a). Π(y : B). Π(x : A). Π(x' : A). Π(p : Path B y (f x)). Π(p' : Path B y (f x')). PathP (<i> Path A (g y) (g (f (isoBase A B f g t y x x' p p' @ i)))) (<j> g (p @ j)) (<j> g (p' @ j)))
+:let isoToEquiv = (\A B e. (fst e, \y. ((fst (snd e) y, <i> fst (snd (snd e)) y @ ~i), \u. <i> (isoBase A B (fst e) (fst (snd e)) (snd (snd (snd e))) y (fst (snd e) y) (fst u) (<j> fst (snd (snd e)) y @ ~j) (snd u) @ i, <j> hcomp B [~i → <k> fst (snd (snd e)) (fst (snd (snd e)) y @ ~j) @ k, i → <k> fst (snd (snd e)) (snd u @ j) @ k, ~j → <k> fst (snd (snd e)) y @ k, j → <k> fst (snd (snd e)) (fst e (isoBase A B (fst e) (fst (snd e)) (snd (snd (snd e))) y (fst (snd e) y) (fst u) (<j> fst (snd (snd e)) y @ ~j) (snd u) @ i)) @ k] (fst e (isoSq A B (fst e) (fst (snd e)) (snd (snd (snd e))) y (fst (snd e) y) (fst u) (<j> fst (snd (snd e)) y @ ~j) (snd u) @ i @ j))))) : Π(A : Type). Π(B : Type). Iso A B → Equiv A B)

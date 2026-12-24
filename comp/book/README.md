@@ -22,7 +22,8 @@ It is organized in three orthogonal parts, each answering a question that stands
   - __Part III__ — What the Machine Can Promise. The type system is extended until it can state
   and check properties of a program's behaviour — this divisor is never zero, this index 
   is in range, this tree stays sorted — and then the same machinery is turned on the
-  language itself to prove its soundness.
+  language itself to prove its soundness. The last chapter adds theorems about programs,
+  with proofs: reversing a list twice gives it back.
 
 A single discipline runs through it: every claim in the book is checked by a program you 
 can run. The method starts as differential testing against the reference implementation
@@ -34,4 +35,4 @@ more, and an interlude tells how.)
 The only prerequisite is some programming — comfort with recursion and with the idea that
 a program can be data. No compiler theory or logic is assumed; every term is defined
 where it first appears. A companion repository provides three self-contained, runnable
-trees, one per part.
+trees, one per part, and a Lean project, `proof/`, for the last chapter.

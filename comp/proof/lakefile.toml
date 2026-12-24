@@ -1,0 +1,24 @@
+name = "proof"
+defaultTargets = ["Proof", "Cubical", "cubical", "LarkCheck", "larkcheck"]
+
+[[lean_lib]]
+name = "Proof"
+
+[[lean_lib]]
+name = "Cubical"
+srcDir = "lcore-cubical"
+
+[[lean_exe]]
+name = "cubical"
+root = "Main"
+srcDir = "lcore-cubical"
+
+[[lean_lib]]
+name = "LarkCheck"
+srcDir = "lark-check"
+roots = ["Reader", "Base", "Patterns", "Translate", "Program", "Run", "Theorems", "Lcore"]
+
+[[lean_exe]]
+name = "larkcheck"
+root = "Cli"
+srcDir = "lark-check"

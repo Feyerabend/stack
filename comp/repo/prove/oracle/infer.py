@@ -12,6 +12,9 @@ Affine tracking:
   bind time.  Global names (builtins, top-level decls) are never in `tracked`.
   The checker raises AffineError when a tracked variable is used more than once.
 
+  That cannot settle a name whose type is not known yet, or is a type variable that
+  the callers choose.  _check_impls does, once every type is: see "Copy needs".
+
 Recursion:
   Each fn declaration adds its own name to the local env with a fresh type var
   before checking the body, enabling direct and mutual recursion.
@@ -22,6 +25,7 @@ Entry point:
 
 from __future__ import annotations
 import sys, os, pathlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -64,8 +68,8 @@ class TypeError(Exception):
         super().__init__(msg)
 
 class AffineError(Exception):
-    def __init__(self, name: str) -> None:
-        super().__init__(f"affine variable '{name}' used more than once")
+    def __init__(self, name: str, msg: str | None = None) -> None:
+        super().__init__(msg or f"affine variable '{name}' used more than once")
 
 class TraitBoundError(Exception):
     def __init__(self, method: str, typ: ty.Mono) -> None:
@@ -77,18 +81,15 @@ class TraitBoundError(Exception):
 def is_copy(t: Mono, copy_types: frozenset[str]) -> bool:
     match t:
         case TVar():
-            # An unresolved type variable arises from recursive self-references
-            # whose return type hasn't been unified yet.  All concrete non-Copy
-            # types in Lark are TCon (IO, user-defined), never TVar, so treating
-            # an unknown TVar as Copy causes no false negatives in practice.
+            # Not known here.  What it turns out to be is seen to by _check_impls.
             return True
         case TCon(name=n):
             return n in copy_types
         case TApp(head=h, args=args):
             return h in copy_types and all(is_copy(a, copy_types) for a in args)
         case TFn():
-            # Function values are freely reusable — they are code, not resources.
-            # Phase 3 does not perform closure analysis; all function types are Copy.
+            # Function values are freely reusable, since none may hold a value that
+            # is not: see "Copy needs".
             return True
         case TTup(elems=elems):
             return all(is_copy(e, copy_types) for e in elems)
@@ -844,12 +845,14 @@ def _at(t: Mono, sub: Subst) -> Mono:
 
 
 def _open_uses(
-    use: Use, needs: Needs, owners: Owners, seen: set[Use]
+    use: Use, needs: Needs, owners: Owners, copies: Copies, seen: set[Use]
 ) -> frozenset[Use]:
     """Raise TypeError if the machine would find nothing to run for this use of a method.
 
     Returns the uses that cannot be told yet, since they wait for a type variable."""
     method, t = use
+    if method.startswith(_COPIED):
+        return _open_copies(use, copies.types)
     if method in _OPERATES_ON and isinstance(t, TFn):
         if isinstance(t.param, TVar):
             return frozenset({use})
@@ -878,7 +881,7 @@ def _open_uses(
         assert trait is not None
         raise TypeError(f"no impl of {trait.name} for {pretty(t.param)} "
                         f"gives a method {method}")
-    uses = _uses_at(impl, t, needs, owners, seen)
+    uses = _uses_at(impl, t, needs, owners, copies, seen)
     if isinstance(impl[0], TFn):
         # What it gives back can be the impl's own choice, if the trait has a parameter
         # for it, and the call was typed without knowing which impl it gets.
@@ -893,7 +896,7 @@ def _open_uses(
 
 def _uses_at(
     need: tuple[Mono, frozenset[Use]], t: Mono,
-    needs: Needs, owners: Owners, seen: set[Use],
+    needs: Needs, owners: Owners, copies: Copies, seen: set[Use],
 ) -> frozenset[Use]:
     """The open uses of methods in a definition, when it is used at type t."""
     general, uses = need
@@ -902,7 +905,7 @@ def _uses_at(
     sub: Subst = {}
     _fits(general, t, sub)
     return frozenset().union(*(
-        _open_uses((m, _at(u, sub)), needs, owners, seen) for m, u in uses))
+        _open_uses((m, _at(u, sub)), needs, owners, copies, seen) for m, u in uses))
 
 
 def _pattern_names(pat: TPat) -> set[str]:
@@ -915,11 +918,188 @@ def _pattern_names(pat: TPat) -> set[str]:
             return set()
 
 
+# -- Copy needs --
+#
+# A value that is not Copy may be used at most once.  Three things ask that a type be
+# Copy, and each is a Use like that of a method, so that a type variable in it waits for
+# the types the definition is used at:
+#
+#   a name that is used more than once;
+#   a name that a lambda captures, since the lambda can be called again;
+#   an argument of a call that gives back a function, which can hold on to it.
+#
+# The last hangs on two types, and is kept as argument -> result.  It is not asked of
+# k(io)(1), where nothing but the next call ever has the function that holds io.
+#
+# Of an `if` only one branch is run, and of a `match` only one arm, so here the branch
+# with the most uses counts.  `infer` is stricter with a parameter or a `let` whose type
+# is known from the start: it adds the branches up.
+
+_COPIED = "copy "             # no method has a space in its name
+_HELD   = _COPIED + "held"
+
+# How many times a name is used, and whether a lambda captures it.
+Counts = dict[str, tuple[int, bool]]
+
+
+@dataclass
+class Copies:
+    types: frozenset[str]     # the types that are Copy
+    # What the node with this id asks to be Copy.
+    at: dict[int, frozenset[Use]] = field(default_factory=dict)
+
+
+def _copied(names: Iterable[tuple[str, Mono]], counts: Counts) -> frozenset[Use]:
+    """What is asked of the types of the names bound here.  They are taken out of counts."""
+    out: set[Use] = set()
+    for n, t in names:
+        count, captured = counts.pop(n, (0, False))
+        if captured:
+            out.add((f"{_COPIED}'{n}' captured by a lambda", t))
+        elif count > 1:
+            out.add((f"{_COPIED}'{n}' used more than once", t))
+    return frozenset(out)
+
+
+def _pattern_types(pat: TPat) -> list[tuple[str, Mono]]:
+    match pat:
+        case TPVar(name=n, typ=t):
+            return [(n, t)]
+        case TPCon(args=parts) | TPTuple(elems=parts):
+            return [b for p in parts for b in _pattern_types(p)]
+        case _:
+            return []
+
+
+def _count_uses(expr: TExpr, copies: Copies) -> Counts:
+    """The uses in expr of names from outside it.  What it asks of types goes to copies."""
+    def both(a: Counts, b: Counts) -> Counts:
+        if len(a) < len(b):
+            a, b = b, a
+        for n, (count, captured) in b.items():
+            m, c = a.get(n, (0, False))
+            a[n] = (m + count, c or captured)
+        return a
+
+    def either(a: Counts, b: Counts) -> Counts:
+        for n, (count, captured) in b.items():
+            m, c = a.get(n, (0, False))
+            a[n] = (max(m, count), c or captured)
+        return a
+
+    def every(es: Iterable[TExpr]) -> Counts:
+        counts: Counts = {}
+        for e in es:
+            counts = both(counts, _count_uses(e, copies))
+        return counts
+
+    match expr:
+        case XVar(name=n):
+            return {n: (1, False)}
+        case XApply(typ=t):
+            fn: TExpr = expr
+            args: list[TExpr] = []
+            while isinstance(fn, XApply):
+                args += fn.args
+                fn = fn.fn
+            if isinstance(t, (TFn, TVar)):
+                copies.at[id(expr)] = frozenset((_HELD, TFn(a.typ, t)) for a in args)
+            return every([fn, *args])
+        case TTupleExpr(elems=elems):
+            return every(elems)
+        case TBinOp(left=l, right=r):
+            return every((l, r))
+        case TUnaryOp(operand=o):
+            return _count_uses(o, copies)
+        case TLetExpr(name=n, value=v, body=b):
+            counts = _count_uses(b, copies)
+            copies.at[id(expr)] = _copied([(n, v.typ)], counts)
+            return both(counts, _count_uses(v, copies))
+        case TIfExpr(cond=c, then_=t, else_=e):
+            return both(_count_uses(c, copies),
+                        either(_count_uses(t, copies), _count_uses(e, copies)))
+        case TMatchExpr(scrutinee=s, arms=arms):
+            most: Counts = {}
+            asked: frozenset[Use] = frozenset()
+            for pat, b in arms:
+                counts = _count_uses(b, copies)
+                asked |= _copied(_pattern_types(pat), counts)
+                most = either(most, counts)
+            copies.at[id(expr)] = asked
+            return both(_count_uses(s, copies), most)
+        case TLambda(params=params, body=b):
+            counts = _count_uses(b, copies)
+            copies.at[id(expr)] = _copied(params, counts)
+            return {n: (count, True) for n, (count, _) in counts.items()}
+        case _:
+            return {}
+
+
+def _copy_parts(t: Mono, copy_types: frozenset[str]) -> set[Mono]:
+    """The parts of t that must be Copy for t to be, and are not or cannot be told yet."""
+    match t:
+        case TVar(id=i):
+            return {t} if i >= 0 else set()
+        case TCon(name=n):
+            return set() if n in copy_types else {t}
+        case TApp(head=h, args=parts):
+            own: set[Mono] = set() if h in copy_types else {TCon(h)}
+            return own.union(*(_copy_parts(a, copy_types) for a in parts))
+        case TTup(elems=parts):
+            return set().union(*(_copy_parts(a, copy_types) for a in parts))
+        case _:
+            return set()
+
+
+def _open_copies(use: Use, copy_types: frozenset[str]) -> frozenset[Use]:
+    """Raise AffineError if this use asks a type to be Copy that is not.
+
+    Returns what cannot be told yet, about one type variable at a time."""
+    what, t = use
+    if what == _HELD and isinstance(t, TFn):
+        if isinstance(t.result, TVar) and t.result.id >= 0:
+            return frozenset(
+                (_HELD, TFn(p, t.result)) for p in _copy_parts(t.param, copy_types))
+        if not isinstance(t.result, TFn):
+            return frozenset()
+        what, t = f"{_COPIED}an argument held by a function", t.param
+    out: set[Use] = set()
+    for p in _copy_parts(t, copy_types):
+        if not isinstance(p, TVar):
+            how = what.removeprefix(_COPIED)
+            raise AffineError(how, f"{how}, but {pretty(p)} is not Copy")
+        out.add((what, p))
+    return frozenset(out)
+
+
+def _refuse_copies(
+    decls: list[ImplDecl], types: dict[str, TypeDecl], copy_types: frozenset[str]
+) -> None:
+    """Raise TypeError for an impl of Copy for a type with a field that is not Copy.
+
+    A field whose type is a parameter is Copy when the argument is, and is_copy asks
+    that of every argument."""
+    for d in decls:
+        name = _for_type_name(d)
+        if d.trait_name != "Copy" or name in BUILTIN_COPY or name == "List":
+            continue
+        body = types[name].body if name in types else None
+        if name == "IO" or name not in types and name != "Result":
+            raise TypeError(f"impl Copy for {name}: it cannot be Copy")
+        for v in body if isinstance(body, tuple) else ():
+            for f in v.payload:
+                for p in _copy_parts(syntype_to_mono(f, {}, Fresh()), copy_types):
+                    if not isinstance(p, TVar):
+                        raise TypeError(f"impl Copy for {name}: {v.name} has a field "
+                                        f"of type {pretty(p)}, which is not Copy")
+
+
 def _impl_uses(
     expr: TExpr,
     local: dict[str, tuple[Mono, frozenset[Use]]],
     needs: Needs,
     owners: Owners,
+    copies: Copies,
 ) -> frozenset[Use]:
     """The open uses of methods in a substitution-applied typed expression.
 
@@ -927,51 +1107,62 @@ def _impl_uses(
     value, nothing tells it from another function.
     local: the names bound inside the declaration, which hide the global ones."""
     def walk(e: TExpr) -> frozenset[Use]:
-        return _impl_uses(e, local, needs, owners)
+        return _impl_uses(e, local, needs, owners, copies)
+
+    def asked(e: TExpr) -> frozenset[Use]:
+        return frozenset().union(*(
+            _open_copies(u, copies.types) for u in copies.at.get(id(e), ())))
 
     def hiding(names: set[str], e: TExpr) -> frozenset[Use]:
         hidden = dict.fromkeys(names, (_NOBODYS, frozenset()))
-        return _impl_uses(e, {**local, **hidden}, needs, owners)
+        return _impl_uses(e, {**local, **hidden}, needs, owners, copies)
 
     match expr:
         case XVar(name=n, typ=t):
-            if n in local:
-                return _uses_at(local[n], t, needs, owners, set())
-            if owners.get(n) is not None:
-                return _open_uses((n, t), needs, owners, set())
-            if n in needs:
-                return _uses_at(needs[n], t, needs, owners, set())
+            try:
+                if n in local:
+                    return _uses_at(local[n], t, needs, owners, copies, set())
+                if owners.get(n) is not None:
+                    return _open_uses((n, t), needs, owners, copies, set())
+                if n in needs:
+                    return _uses_at(needs[n], t, needs, owners, copies, set())
+            except AffineError as err:
+                raise AffineError(n, f"{n} is used at {pretty(t)}: {err}") from None
             return frozenset()
         case XApply(fn=f, args=args):
-            return walk(f).union(*map(walk, args))
+            return asked(expr) | walk(f).union(*map(walk, args))
         case TTupleExpr(elems=elems):
             return frozenset().union(*map(walk, elems))
         case TBinOp(op=op, left=l, right=r, typ=e_typ):
             uses = walk(l) | walk(r)
             if op in _OPERATES_ON:
-                uses |= _open_uses((op, TFn(l.typ, e_typ)), needs, owners, set())
+                uses |= _open_uses((op, TFn(l.typ, e_typ)), needs, owners, copies, set())
             return uses
         case TUnaryOp(op="-", operand=o, typ=e_typ):
             return walk(o) | _open_uses(
-                ("unary -", TFn(o.typ, e_typ)), needs, owners, set())
+                ("unary -", TFn(o.typ, e_typ)), needs, owners, copies, set())
         case TUnaryOp(operand=o):
             return walk(o)
         case TLetExpr(name=n, value=v, body=b):
             uses = walk(v)
-            return uses | _impl_uses(b, {**local, n: (v.typ, uses)}, needs, owners)
+            return asked(expr) | uses | _impl_uses(
+                b, {**local, n: (v.typ, uses)}, needs, owners, copies)
         case TIfExpr(cond=c, then_=t, else_=e):
             return walk(c) | walk(t) | walk(e)
         case TMatchExpr(scrutinee=s, arms=arms):
-            return walk(s).union(*(hiding(_pattern_names(p), b) for p, b in arms))
+            return asked(expr) | walk(s).union(*(hiding(_pattern_names(p), b) for p, b in arms))
         case TLambda(params=params, body=b):
-            return hiding({n for n, _ in params}, b)
+            return asked(expr) | hiding({n for n, _ in params}, b)
         case _:
             return frozenset()
 
 
-def _check_impls(decls: list[TDecl], needs: Needs, owners: Owners) -> None:
+def _check_impls(
+    decls: list[TDecl], needs: Needs, owners: Owners, copy_types: frozenset[str]
+) -> None:
     """Raise TypeError where a method is used at a type that has no impl of it, or an
-    operator at a type the machine does not have it for.
+    operator at a type the machine does not have it for.  Raise AffineError where a
+    value that is not Copy may be used more than once.
 
     needs: what the imported definitions ask for; those of decls are added to it.
     An impl may stand anywhere in the file, and a function ask for something only
@@ -983,8 +1174,14 @@ def _check_impls(decls: list[TDecl], needs: Needs, owners: Owners) -> None:
             defs += [((m.name, d.for_type), where, m) for m in d.methods]
         elif isinstance(d, (TFnDecl, TLetDecl)):
             defs.append((d.name, "in ", d))
+    copies = Copies(copy_types)
+    of_params: dict[int, frozenset[Use]] = {}
     for key, _, d in defs:
         needs[key] = (d.scheme.body, frozenset())
+        if isinstance(d, TLetDecl):
+            _count_uses(d.value, copies)
+        else:
+            of_params[id(d)] = _copied(d.params, _count_uses(d.body, copies))
 
     changed = True
     while changed:
@@ -995,10 +1192,13 @@ def _check_impls(decls: list[TDecl], needs: Needs, owners: Owners) -> None:
             if isinstance(d, TFnDecl):
                 local = {n: (_NOBODYS, frozenset()) for n, _ in d.params}
             try:
-                uses = _impl_uses(body, local, needs, owners)
-            except TypeError as e:
+                uses = _impl_uses(body, local, needs, owners, copies).union(*(
+                    _open_copies(u, copy_types) for u in of_params.get(id(d), ())))
+            except (TypeError, AffineError) as e:
                 kind = "let" if isinstance(d, TLetDecl) else "fn"
-                raise TypeError(f"{where}{kind} {d.name}: {e}") from None
+                msg = f"{where}{kind} {d.name}: {e}"
+                raise (TypeError(msg) if isinstance(e, TypeError)
+                       else AffineError(d.name, msg)) from None
             if needs[key][0] == d.scheme.body and not uses <= needs[key][1]:
                 needs[key] = (d.scheme.body, needs[key][1] | uses)
                 changed = True
@@ -1574,7 +1774,12 @@ def typecheck(
             case TraitDecl():
                 pass   # already handled in pass 1
 
-    _check_impls(typed_decls[imported:], needs, _owners)
+    types = {d.name: d
+             for p in (*(m.program for m in _loaded.values() if m is not None), program)
+             for d in p.decls if isinstance(d, TypeDecl)}
+    _refuse_copies(
+        [d for d in program.decls if isinstance(d, ImplDecl)], types, copy_types)
+    _check_impls(typed_decls[imported:], needs, _owners, copy_types)
     _check_order(typed_decls[imported:], ready, _owners)
     _refuse_builtin_types(program, env)
 

@@ -1,0 +1,175 @@
+-- Paths, transport and composition. Everything here is a definition; nothing is assumed.
+
+-- The basics
+:let const = (\A x. <i> x : Π(A : Type). Π(x : A). Path A x x)
+:let sym = (\A x y p. <i> p @ ~i : Π(A : Type). Π(x : A). Π(y : A). Path A x y → Path A y x)
+:let ap = (\A B f x y p. <i> f (p @ i) : Π(A : Type). Π(B : Type). Π(f : A → B). Π(x : A). Π(y : A). Path A x y → Path B (f x) (f y))
+
+-- Equal at every point gives equal functions, also when the type depends on the argument
+:let funext = (\A B f g h. <i> \x. h x @ i : Π(A : Type). Π(B : A → Type). Π(f : Π(x : A). B x). Π(g : Π(x : A). B x). (Π(x : A). Path (B x) (f x) (g x)) → Path (Π(x : A). B x) f g)
+:let happly = (\A B f g p x. <i> (p @ i) x : Π(A : Type). Π(B : A → Type). Π(f : Π(x : A). B x). Π(g : Π(x : A). B x). Path (Π(x : A). B x) f g → Π(x : A). Path (B x) (f x) (g x))
+
+-- funext and happly are inverses of each other, and it shows by evaluation
+:let funext_happly = (\A B f g p. <j> p : Π(A : Type). Π(B : A → Type). Π(f : Π(x : A). B x). Π(g : Π(x : A). B x). Π(p : Path (Π(x : A). B x) f g). Path (Path (Π(x : A). B x) f g) (funext A B f g (happly A B f g p)) p)
+:let happly_funext = (\A B f g h. <j> h : Π(A : Type). Π(B : A → Type). Π(f : Π(x : A). B x). Π(g : Π(x : A). B x). Π(h : Π(x : A). Path (B x) (f x) (g x)). Path (Π(x : A). Path (B x) (f x) (g x)) (happly A B f g (funext A B f g h)) h)
+
+-- Laws that hold by evaluation
+:let sym_sym = (\A x y p. <j> p : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A x y) (sym A y x (sym A x y p)) p)
+:let ap_id = (\A x y p. <j> p : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A x y) (ap A A (\z. z) x y p) p)
+:let ap_sym = (\A B f x y p. <j> <i> f (p @ ~i) : Π(A : Type). Π(B : Type). Π(f : A → B). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path B (f y) (f x)) (ap A B f y x (sym A x y p)) (sym B (f x) (f y) (ap A B f x y p)))
+:let eta_pair = (\A B p. <i> p : Π(A : Type). Π(B : A → Type). Π(p : Σ(x : A). B x). Path (Σ(x : A). B x) (fst p, snd p) p)
+
+-- Equal pairs: a path in the first component and a path over it in the second
+:let pair_path = (\A B u v p q. <i> (p @ i, q @ i) : Π(A : Type). Π(B : A → Type). Π(u : Σ(x : A). B x). Π(v : Σ(x : A). B x). Π(p : Path A (fst u) (fst v)). PathP (<i> B (p @ i)) (snd u) (snd v) → Path (Σ(x : A). B x) u v)
+
+-- Everything equal to x can be contracted to x
+:let singl = (\A x. Σ(y : A). Path A x y : Π(A : Type). A → Type)
+:let contr = (\A x s. <i> (snd s @ i, <j> snd s @ (i ∧ j)) : Π(A : Type). Π(x : A). Π(s : singl A x). Path (singl A x) (x, <i> x) s)
+:let join = (\A x y p. <i> <j> p @ (i ∨ j) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). PathP (<i> Path A (p @ i) y) p (<j> y))
+
+-- not is its own inverse
+:let not = (\b. boolrec (\x. Bool) false true b : Bool → Bool)
+:let notnot = (\b. boolrec (\x. Path Bool (not (not x)) x) (<i> true) (<i> false) b : Π(b : Bool). Path Bool (not (not b)) b)
+:let notnot_id = (funext Bool (\x. Bool) (\b. not (not b)) (\b. b) notnot : Path (Bool → Bool) (\b. not (not b)) (\b. b))
+
+-- Addition
+:let add = (\m n. natrec (\x. Nat) n (\k r. succ r) m : Nat → Nat → Nat)
+:let add_zero = (\m. natrec (\x. Path Nat (add x zero) x) (<i> zero) (\k r. <i> succ (r @ i)) m : Π(m : Nat). Path Nat (add m zero) m)
+:let add_succ = (\m n. natrec (\x. Path Nat (add x (succ n)) (succ (add x n))) (<i> succ n) (\k r. <i> succ (r @ i)) m : Π(m : Nat). Π(n : Nat). Path Nat (add m (succ n)) (succ (add m n)))
+:let add_assoc = (\a b c. natrec (\x. Path Nat (add (add x b) c) (add x (add b c))) (<i> add b c) (\k r. <i> succ (r @ i)) a : Π(a : Nat). Π(b : Nat). Π(c : Nat). Path Nat (add (add a b) c) (add a (add b c)))
+:let add_zero_id = (funext Nat (\x. Nat) (\m. add m zero) (\m. m) add_zero : Path (Nat → Nat) (\m. add m zero) (\m. m))
+
+-- The integers: inl n is n, inr n is -(n+1)
+:let Z = Sum Nat Nat
+:let succZ = (\z. case (\x. Z) (\n. inl (succ n)) (\n. natrec (\x. Z) (inl zero) (\k r. inr k) n) z : Z → Z)
+:let predZ = (\z. case (\x. Z) (\n. natrec (\x. Z) (inr zero) (\k r. inl k) n) (\n. inr (succ n)) z : Z → Z)
+:let predsucc = (\z. case (\x. Path Z (predZ (succZ x)) x) (\n. <i> inl n) (\n. natrec (\k. Path Z (predZ (succZ (inr k))) (inr k)) (<i> inr zero) (\k r. <i> inr (succ k)) n) z : Π(z : Z). Path Z (predZ (succZ z)) z)
+:let succpred = (\z. case (\x. Path Z (succZ (predZ x)) x) (\n. natrec (\k. Path Z (succZ (predZ (inl k))) (inl k)) (<i> inl zero) (\k r. <i> inl (succ k)) n) (\n. <i> inr n) z : Π(z : Z). Path Z (succZ (predZ z)) z)
+:let predsucc_id = (funext Z (\x. Z) (\z. predZ (succZ z)) (\z. z) predsucc : Path (Z → Z) (\z. predZ (succZ z)) (\z. z))
+
+-- Transport: a path between types moves elements
+:let transport = (\A B p x. transp (<i> p @ i) 0 x : Π(A : Type). Π(B : Type). Path Type A B → A → B)
+:let subst = (\A P x y p u. transp (<i> P (p @ i)) 0 u : Π(A : Type). Π(P : A → Type). Π(x : A). Π(y : A). Path A x y → P x → P y)
+:let subst_refl = (\A P x u. <i> transp (<j> P x) i u : Π(A : Type). Π(P : A → Type). Π(x : A). Π(u : P x). Path (P x) (subst A P x x (<i> x) u) u)
+
+-- J, and the computation rule for J as a path
+:let pathJ = (\A x P d y p. transp (<i> P (p @ i) (<j> p @ (i ∧ j))) 0 d : Π(A : Type). Π(x : A). Π(P : Π(y : A). Path A x y → Type). P x (<i> x) → Π(y : A). Π(p : Path A x y). P y p)
+:let pathJ_refl = (\A x P d. <i> transp (<j> P x (<k> x)) i d : Π(A : Type). Π(x : A). Π(P : Π(y : A). Path A x y → Type). Π(d : P x (<i> x)). Path (P x (<i> x)) (pathJ A x P d x (<i> x)) d)
+
+-- Composition of paths, and its laws
+:let trans = (\A x y z p q. <i> hcomp A [~i → <j> x, i → <j> q @ j] (p @ i) : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Path A x y → Path A y z → Path A x z)
+:let trans_refl = (\A x y p. <j> <i> hcomp A [~i → <k> x, i → <k> y, j → <k> p @ i] (p @ i) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A x y) (trans A x y y p (<i> y)) p)
+:let trans_sym = (\A x y p. <j> <i> hcomp A [~i → <k> x, i → <k> p @ (~j ∧ ~k), j → <k> x] (p @ (i ∧ ~j)) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A x x) (trans A x y x p (sym A x y p)) (<i> x))
+:let trans_assoc = (\A x y z w p q r. pathJ A z (\v s. Path (Path A x v) (trans A x z v (trans A x y z p q) s) (trans A x y v p (trans A y z v q s))) (trans (Path A x z) (trans A x z z (trans A x y z p q) (<i> z)) (trans A x y z p q) (trans A x y z p (trans A y z z q (<i> z))) (trans_refl A x z (trans A x y z p q)) (<i> trans A x y z p (trans_refl A y z q @ ~i))) w r : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Π(w : A). Π(p : Path A x y). Π(q : Path A y z). Π(r : Path A z w). Path (Path A x w) (trans A x z w (trans A x y z p q) r) (trans A x y w p (trans A y z w q r)))
+
+-- A path after the transport is a path over the line
+:let to_pathp = (\A P x y p u v q. <i> hcomp (P (p @ i)) [~i → <j> u, i → <j> q @ j] (transp (<k> P (p @ (i ∧ k))) (~i) u) : Π(A : Type). Π(P : A → Type). Π(x : A). Π(y : A). Π(p : Path A x y). Π(u : P x). Π(v : P y). Path (P y) (subst A P x y p u) v → PathP (<i> P (p @ i)) u v)
+
+-- Different constructors are different
+:let true_false = (\p. subst Bool (\b. boolrec (\x. Type) Unit Empty b) true false p star : Path Bool true false → Empty)
+:let zero_succ = (\n p. subst Nat (\m. natrec (\x. Type) Unit (\k r. Empty) m) zero (succ n) p star : Π(n : Nat). Path Nat zero (succ n) → Empty)
+:let succ_inj = (\m n p. <i> natrec (\x. Nat) zero (\k r. k) (p @ i) : Π(m : Nat). Π(n : Nat). Path Nat (succ m) (succ n) → Path Nat m n)
+
+-- Addition commutes
+:let add_comm = (\m n. natrec (\x. Path Nat (add x n) (add n x)) (sym Nat (add n zero) n (add_zero n)) (\k r. trans Nat (succ (add k n)) (succ (add n k)) (add n (succ k)) (<i> succ (r @ i)) (sym Nat (add n (succ k)) (succ (add n k)) (add_succ n k))) m : Π(m : Nat). Π(n : Nat). Path Nat (add m n) (add n m))
+
+-- Univalence: an equivalence is a path between types, and transport along it is the function
+:let ua = (\A B e. <i> Glue B [~i → (A, e), i → (B, idEquiv B)] : Π(A : Type). Π(B : Type). Equiv A B → Path Type A B)
+:let ua_id = (\A. <j> <i> Glue A [~i → (A, idEquiv A), i → (A, idEquiv A), j → (A, idEquiv A)] : Π(A : Type). Path (Path Type A A) (ua A A (idEquiv A)) (<i> A))
+:let ua_beta = (\A B e x. <i> hcomp B [i → <j> fst e x] (hcomp B [i → <j> fst e x] (transp (<j> B) i (fst e x))) : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(x : A). Path B (transport A B (ua A B e) x) (fst e x))
+:let ua_unglue = (\A B e. <i> \g. unglue g : Π(A : Type). Π(B : Type). Π(e : Equiv A B). PathP (<i> ua A B e @ i → B) (fst e) (\y. y))
+:let ua_glue = (\A B e x. <i> glue [~i → x, i → fst e x] (fst e x) : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(x : A). PathP (<i> ua A B e @ i) x (fst e x))
+
+-- Reversed and composed paths between types
+:let symU = (\A B p. <i> p @ ~i : Π(A : Type). Π(B : Type). Path Type A B → Path Type B A)
+:let transU = (\A B C p q. <i> hcomp Type [~i → <j> A, i → <j> q @ j] (p @ i) : Π(A : Type). Π(B : Type). Π(C : Type). Path Type A B → Path Type B C → Path Type A C)
+
+-- Negation as a path from Bool to Bool. flip is proved by the constant path
+:let notEquiv = (isoToEquiv Bool Bool (not, (not, (notnot, notnot))) : Equiv Bool Bool)
+:let notPath = (ua Bool Bool notEquiv : Path Type Bool Bool)
+:let flip = (<i> false : Path Bool (transport Bool Bool notPath true) false)
+:let flop = (<i> true : Path Bool (transport Bool Bool notPath false) true)
+:let notPath_refl = (\h. true_false (<i> transport Bool Bool (h @ ~i) true) : Path (Path Type Bool Bool) notPath (<i> Bool) → Empty)
+
+-- The successor as a path from Z to Z
+:let succPath = (ua Z Z (isoToEquiv Z Z (succZ, (predZ, (succpred, predsucc)))) : Path Type Z Z)
+
+-- The circle. code is Z over base, and one turn around loop is succPath
+:let loopP = (<i> loop i : Path S1 base base)
+:let code = (\x. S1ind (\y. Type) Z succPath x : S1 → Type)
+:let encode = (\x p. transp (<i> code (p @ i)) 0 (inl zero) : Π(x : S1). Path S1 base x → code x)
+:let Omega = (Path S1 base base : Type)
+:let loopN = (\n. natrec (\k. Omega) (<i> base) (\k q. trans S1 base base base q loopP) n : Nat → Omega)
+:let loopM = (\n. natrec (\k. Omega) (sym S1 base base loopP) (\k q. trans S1 base base base q (sym S1 base base loopP)) n : Nat → Omega)
+:let loopZ = (\z. case (\w. Omega) loopN loopM z : Z → Omega)
+-- The numbers come out by evaluation, so the constant path is enough as proof
+:let one_turn = (<i> inl (succ zero) : Path Z (encode base loopP) (inl (succ zero)))
+:let two_turns = (<i> inl (succ (succ zero)) : Path Z (encode base (trans S1 base base base loopP loopP)) (inl (succ (succ zero))))
+-- loop cannot be contracted
+:let one_zero = (\p. subst Z (\z. case (\x. Type) (\n. natrec (\x. Type) Empty (\k r. Unit) n) (\n. Empty) z) (inl (succ zero)) (inl zero) p star : Path Z (inl (succ zero)) (inl zero) → Empty)
+:let loop_refl = (\h. one_zero (<i> encode base (h @ i)) : Path Omega loopP (<i> base) → Empty)
+-- One turn from z gives succZ z, for all z
+:let turn = (\z. ua_beta Z Z (isoToEquiv Z Z (succZ, (predZ, (succpred, predsucc)))) z : Π(z : Z). Path Z (transp (<i> code (loop i)) 0 z) (succZ z))
+
+-- Lists with the length in the type
+:let Vec = (\n. natrec (\x. Type) Unit (\k r. Σ(x : Nat). r) n : Nat → Type)
+:let sum = (\n. natrec (\k. Vec k → Nat) (\v. zero) (\k r v. add (fst v) (r (snd v))) n : Π(n : Nat). Vec n → Nat)
+:let vec3 = ((succ zero, (succ (succ zero), (succ zero, star))) : Vec (succ (succ (succ zero))))
+
+-- Evaluations
+add (succ (succ zero)) (succ zero)
+notnot_id @ 0
+(notnot_id @ 1) true
+happly Bool (\x. Bool) (\b. not (not b)) (\b. b) notnot_id true
+<i> (notnot_id @ i) false
+(add_zero_id @ 0) (succ zero)
+predsucc (inr (succ zero))
+(\A x y p. <i> <j> p @ (i ∧ (j ∨ ~i)) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). PathP (<i> Path A (p @ (i ∧ ~i)) (p @ i)) (<j> x) p)
+
+-- Transport in closed families gives finished numbers
+add_comm (succ (succ zero)) (succ zero)
+subst Nat Vec (add (succ (succ zero)) (succ zero)) (add (succ zero) (succ (succ zero))) (add_comm (succ (succ zero)) (succ zero)) vec3
+subst Nat (\n. Vec n → Nat) (add (succ (succ zero)) (succ zero)) (add (succ zero) (succ (succ zero))) (add_comm (succ (succ zero)) (succ zero)) (sum (succ (succ (succ zero)))) vec3
+fst (subst (Bool → Bool) (\f. Σ(n : Nat). Path Bool (f true) true) (\b. not (not b)) (\b. b) notnot_id (succ (succ zero), <i> true))
+snd (subst (Bool → Bool) (\f. Σ(n : Nat). Path Bool (f true) true) (\b. not (not b)) (\b. b) notnot_id (succ (succ zero), <i> true))
+pathJ Nat zero (\y p. Sum Nat Bool) (inl (succ zero)) zero (trans Nat zero zero zero (<i> zero) (<i> zero))
+(trans (Nat → Nat) (\m. add m zero) (\m. m) (\m. add m zero) add_zero_id (sym (Nat → Nat) (\m. add m zero) (\m. m) add_zero_id) @ 1) (succ zero)
+(\k. (subst (Nat → Nat) (\f. Nat → Nat) (\m. add m zero) (\m. m) add_zero_id (\m. succ m)) k : Nat → Nat)
+<i> comp (<j> Σ(n : Nat). Vec n) [~i → <j> (zero, star), i → <j> (zero, star)] (zero, star)
+
+-- Transport along ua computes
+transport Bool Bool notPath true
+transport Bool Bool (symU Bool Bool notPath) true
+transport Z Z succPath (inr zero)
+transport Z Z (symU Z Z succPath) (inl zero)
+-- Composed paths between types: hcomp in Type
+transport Bool Bool (transU Bool Bool Bool notPath notPath) true
+transport Bool Bool (transU Bool Bool Bool notPath (<i> Bool)) true
+transport Z Z (transU Z Z Z succPath succPath) (inl zero)
+transport Z Z (transU Z Z Z succPath (symU Z Z succPath)) (inl zero)
+-- A whole family comes along: the function \b. b becomes not after not
+(\b. transport (Bool → Bool) (Bool → Bool) (<i> notPath @ i → notPath @ i) (\x. x) b : Bool → Bool) true
+fst (transport (Σ(b : Bool). Path Bool b true) (Σ(b : Bool). Path Bool b false) (<i> Σ(b : notPath @ i). PathP (<j> notPath @ i) b (transp (<k> notPath @ (i ∧ k)) (~i) true)) (true, <i> true))
+
+-- Loops on the circle evaluate to their number of turns
+encode base loopP
+encode base (trans S1 base base base loopP loopP)
+encode base (sym S1 base base loopP)
+encode base (trans S1 base base base loopP (sym S1 base base loopP))
+encode base (loopZ (inl (succ (succ (succ zero)))))
+encode base (loopZ (inr (succ (succ zero))))
+encode base (<i> loop (i ∧ ~i))
+encode base (<i> hcomp S1 [~i → <j> base, i → <j> loop j] (loop i))
+S1ind (\x. Nat) zero (<i> zero) (hcomp S1 [] base)
+trans S1 base base base loopP loopP
+(\x. S1ind (\y. S1) base loopP x : S1 → S1)
+<i> S1ind (\y. S1) base (sym S1 base base loopP) (loop i)
+
+-- With unknown types, evaluation goes as far as it can. Composed paths become two transports in a row
+(\A x y p q. trans A x y x p q : Π(A : Type). Π(x : A). Π(y : A). Path A x y → Path A y x → Path A x x)
+(\A B p x. transport A B p x : Π(A : Type). Π(B : Type). Path Type A B → A → B)
+(\A B C p q x. transport A C (<i> hcomp Type [~i → <j> A, i → <j> q @ j] (p @ i)) x : Π(A : Type). Π(B : Type). Π(C : Type). Path Type A B → Path Type B C → A → C)
+
+-- Used by false.txt
+:let alwaysNatJ = (\y r. Nat : Π(y : Nat). Id Nat zero y → Type)
+:let still = (<i> zero : Path Nat zero zero)

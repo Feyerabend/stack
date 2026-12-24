@@ -1,0 +1,16 @@
+(* 89 — a type can be Copy only if all its fields are.
+
+   A field whose type is a parameter is Copy when the argument is: a Box(Int) is, and a
+   Box(IO) is not. *)
+
+module CopyImplSafe
+
+type Box a = | Box of a
+
+impl Copy for Box = {}
+
+fn open(b : Box(a)) : a = match b with | Box(x) => x end
+
+fn main(io : IO) : IO =
+  let b = Box(3) in
+  print(open(Box(io)), int_to_string(open(b) + open(b)))

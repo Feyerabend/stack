@@ -1,0 +1,8 @@
+(* The mutant of 87_captured_safe: the lambda captures the io, and is called twice. *)
+
+module CapturedUnsafe
+
+fn main(io : IO) : IO =
+  let g = fn(m) => print(io, int_to_string(m)) in
+  let a = g(1) in
+  g(2)

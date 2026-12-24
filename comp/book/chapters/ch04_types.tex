@@ -249,6 +249,18 @@ count above one is an error, and, as Chapter~\ref{ch:lexer} described, the count
 of a \texttt{match}'s arms are \emph{summed} rather than maximised, which is the
 wart we have been paying for ever since.
 
+The condition also marks where the check ends. In the body of
+\texttt{fn dup(x : a) : (a, a) = (x, x)} the type of \texttt{x} is a variable, and it
+stays one: the callers decide what it stands for, one of them may decide on
+\texttt{IO}, and by then the counting is over. The same goes for a name bound by a
+pattern, and for a value held inside a partially applied function. The oracle counts
+such names as \texttt{Copy}, so does this port, and the programs that slip through
+are few and odd. They exist, though, so the honest claim here is that the rule holds
+for the names whose types are known where they are bound. The checker of
+Chapter~\ref{ch:refinement} goes further. It lets every definition carry the list of
+types it needs to be \texttt{Copy}, and puts the question again wherever the definition
+is used, once the types are known. There \texttt{dup} is accepted, and \texttt{dup(io)} is not.
+
 \textbf{Trait bounds}\index{trait!bounds} ride along on the quantifiers. When
 \texttt{Copy} appears as a bound on a type parameter, generalisation records it on
 the scheme and instantiation checks it at the use site. \texttt{Show} is checked

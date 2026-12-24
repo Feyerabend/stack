@@ -1,0 +1,17 @@
+(* 85 — a function that uses its argument twice, at a type that is Copy.
+
+   Nothing in `dup` says that `a` must be Copy.  The checker works it out, and asks it of
+   each type that `dup` is used at, also by way of `via` and `apply`. *)
+
+module DupSafe
+
+fn dup(x : a) : (a, a) = (x, x)
+
+fn via(y) = dup(y)
+
+fn apply(f, x) = f(x)
+
+fn main(io : IO) : IO =
+  match apply(via, 3) with
+  | (a, b) => print(apply(fn(i) => i, io), int_to_string(a + b))
+  end

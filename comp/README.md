@@ -19,14 +19,15 @@ ownership and traits added. Research precedent: Alms (Tov & Pucella, 2011).
 
 ### This is a working repository
 
-It holds two trees and the machinery between them. **You edit the development tree
-under `dev/`; a generator derives the reader's tree under `repo/`.** They are never
-edited in the same place: `repo/` is regenerated from `dev/`, and the whole
+It holds two trees, the machinery between them, and a Lean project beside them. **You
+edit the development tree under `dev/`; a generator derives the reader's tree under
+`repo/`.** They are never edited in the same place: `repo/` is regenerated from `dev/`, and the whole
 book-and-code story is two commands - regenerate, then check that nothing drifted.
 
 - [book/](./book/) - the book "Lark Builds Itself", LaTeX source and PDF - cites repo/ paths only
 - [repo/](./repo/) - the reader's companion tree - GENERATED from dev/, never hand-edited
 - [dev/](./dev/) - the working tangle - this is where code is actually written
+- [proof/](./proof/) - proofs in Lean about Lark and lcore, and `larkcheck`, which checks theorems about Lark programs
 - [tools/](./tools/) - mkrepo.py (the generator) and larkview.py (the offline source viewer)
 
 Two documents beside them hold for the whole: [AIMS.md](./AIMS.md) (the north star) and
@@ -40,14 +41,13 @@ There are two books and a workshop. The first book, *The Language Stack*, builds
 from the silicon up and has its code in `ch01`-`ch12` and `lark/`, one level above this
 folder. The second, *Lark Builds Itself*, is this folder. The workshop is `dev/`.
 
-Three programs here and in the separate `proof` repository check proofs, and they are easy
-to mix up:
+Three programs here check proofs, and they are easy to mix up:
 
 | Program | What it checks | Why believe it |
 |---|---|---|
 | `refine.py` (`dev/08/`) | that a Lark program keeps the conditions written in its types | it is __tested__, hard |
 | `lcore` (`dev/formal/`) | proofs written by hand, such as Lark's type soundness | it is small, and is read |
-| `larkcheck` (`proof`) | the same as `refine.py`, for a part of Lark | it is __proved__, in Lean |
+| `larkcheck` (`proof/`) | the same as `refine.py`, for a part of Lark, and theorems about programs | it is __proved__, in Lean |
 
 ### `dev/` - where the code lives
 
@@ -74,7 +74,7 @@ The development tree is laid out by *history*, not by strand. Six folders:
               07.  The subject of Part I and Part II.
 
 * [dev/prove/](./dev/prove/) --
-              the verification corpus: 167 refinement fixtures, most of them pairs of
+              the verification corpus: 177 refinement fixtures, most of them pairs of
               a safe program and a mutant carrying one real bug.  See dev/prove/README.md.
 
 * [dev/formal/](./dev/formal/) --
@@ -113,10 +113,13 @@ From the top level, `make help` lists every target:
 make repo      # regenerate repo/ from dev/            (tools/mkrepo.py)
 make check     # fail if repo/ drifted, then run the book's path & ref lints
 make book      # build the book PDF (runs the lints, then tectonic)
-make prove     # run the refinement checker over all 167 fixtures
+make prove     # run the refinement checker over all 177 fixtures
 make formal    # check the Lark soundness proof
 make test      # check + prove + formal
+make lean      # check the proofs in proof/ and run its probes (needs Lean)
 ```
+
+`make lean` is not a part of `make test`, since it is the only target that needs Lean.
 
 Each strand under `repo/` and each folder under `dev/` also has its own `Makefile`
 (`make help` lists its targets) and its own `README.md` describing what is in it
@@ -126,6 +129,7 @@ and what the code does.
 
 - [AIMS.md](./AIMS.md) - the teaching aim the whole book is measured against
 - [dev/formal/proof/README.md](./dev/formal/proof/README.md) - the lcore MLTT kernel and the soundness proof
+- [proof/README.md](./proof/README.md) - what has been proved in Lean, and what has not
 - [ORACLE.md](./ORACLE.md) - the frozen reference and every change made to it since the freeze
 
 ### License

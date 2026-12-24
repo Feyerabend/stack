@@ -681,6 +681,19 @@ EXPECT: dict[str, tuple] = {
     # What a local function computes on the way belongs to one call, not to all of them.
     "84_twocalls_safe.lark":         ("proved", 9),
     "84_twocalls_unsafe.lark":       ("unproved", 7, 8),
+    # A value that is not Copy is used at most once, whatever way it goes: through a
+    # generic function, held or captured by a function, out of a pattern, or under an
+    # impl of Copy.
+    "85_dup_safe.lark":              ("proved", 0),
+    "85_dup_unsafe.lark":            ("rejected", "'x' used more than once, but IO is not Copy"),
+    "86_held_safe.lark":             ("proved", 0),
+    "86_held_unsafe.lark":           ("rejected", "an argument held by a function, but IO is not Copy"),
+    "87_captured_safe.lark":         ("proved", 0),
+    "87_captured_unsafe.lark":       ("rejected", "'io' captured by a lambda, but IO is not Copy"),
+    "88_patuse_safe.lark":           ("proved", 0),
+    "88_patuse_unsafe.lark":         ("rejected", "'io' used more than once, but IO is not Copy"),
+    "89_copyimpl_safe.lark":         ("proved", 0),
+    "89_copyimpl_unsafe.lark":       ("rejected", "Box has a field of type IO, which is not Copy"),
 }
 
 # Checked *and run*: proved (or honestly unproved), then executed on the CEK machine.
@@ -754,6 +767,11 @@ RUNS = {
     "82_undeclared_safe.lark":       "3\nnot the same\n",
     "83_showany_safe.lark":          "<5kr><[[1.5]]>\n<true><seven>\n<25>\n",
     "84_twocalls_safe.lark":         "5\n2\n15\n15\n15\n",
+    "85_dup_safe.lark":              "6\n",
+    "86_held_safe.lark":             "7\n",
+    "87_captured_safe.lark":         "21\n22\n",
+    "88_patuse_safe.lark":           "more\nnone\n",
+    "89_copyimpl_safe.lark":         "6\n",
 }
 
 

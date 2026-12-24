@@ -1,0 +1,14 @@
+(* 88 — the uses of a name bound by a pattern are counted.
+
+   Only one branch of an `if` is run, so one use in each is one use. *)
+
+module PatUseSafe
+
+type Box = | Box of IO
+
+fn say(b : Box, n : Int) : IO =
+  match b with
+  | Box(io) => if n > 0 then print(io, "more") else print(io, "none")
+  end
+
+fn main(io : IO) : IO = say(Box(say(Box(io), 1)), 0)

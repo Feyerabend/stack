@@ -1,0 +1,5 @@
+module Shadowing
+
+fn f(f : Int) : Int = f
+
+fn main(io : IO) : IO = print(io, show(f(7)))

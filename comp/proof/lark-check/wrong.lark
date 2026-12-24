@@ -1,0 +1,148 @@
+(* The functions called bad_ are to be rejected, and only those. *)
+module Wrong
+
+type Tree = | Leaf | Node of Tree, Int, Tree
+
+fn div(a : Int, b : {v : Int | v != 0}) : Int = a / b
+
+fn abs(x : Int) : {v : Int | v >= 0 and v >= x} =
+  if x < 0 then 0 - x else x
+
+fn length(xs : List(a)) : {v : Int | v >= 0} =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => 1 + length(r)
+  end
+
+fn bad_unguarded(a : Int, b : Int) : Int = a / b
+
+fn bad_call(a : Int, b : Int) : Int = div(a, b)
+
+fn bad_branches(a : Int, b : Int) : Int = if b == 0 then a / b else 0
+
+fn bad_either(a : Int, b : Int) : Int = if b != 0 or a > 0 then a / b else 0
+
+fn bad_abs(x : Int) : {v : Int | v >= 0} = if x < 0 then x else 0 - x
+
+fn bad_abs_weak(x : Int) : Int = 10 / abs(x)
+
+fn bad_step(x : {v : Int | v >= 3}) : {v : Int | v > 6} = 2 * x
+
+fn bad_mean(xs : List(Int), s : Int) : Int = s / length(xs)
+
+fn bad_length(xs : List(a)) : {v : Int | v >= 1} =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => 1 + bad_length(r)
+  end
+
+fn bad_cases(n : Int) : Int =
+  match n with
+  | 1 => 0
+  | k => 100 / k
+  end
+
+fn bad_pair(p : (Int, Int)) : Int =
+  match p with
+  | (_, 0) => 1
+  | (a, b) => b / a
+  end
+
+fn bad_higher(f : {v : Int | v >= 0} -> {v : Int | v > 0}, x : Int) : Int = 10 / f(x)
+
+fn bad_lambda(n : Int) : Int =
+  let g = fn (a : Int) => n / a in
+  g(1)
+
+fn bad_total(n : {v : Int | v >= 0}) : {v : Int | v > n} =
+  if n == 0 then 0 else n + bad_total(n - 1)
+
+fn bad_smallest(a : {v : Int | v > 0}, b : {v : Int | v >= 0}) : Int = 100 / min(a, b)
+
+fn bad_char_at(s : String, i : {v : Int | v >= 0 and v <= string_length(s)}) : Int = string_index(s, i)
+
+fn bad_negative(s : String, i : {v : Int | v < string_length(s)}) : Int = string_index(s, i)
+
+fn bad_other(s : String, t : String, i : {v : Int | v >= 0 and v < string_length(s)}) : Int =
+  string_index(t, i)
+
+fn bad_first(s : String) : Int = string_index(s, 0)
+
+fn bad_guard(s : String, i : Int) : Int = if i < string_length(s) then string_index(s, i) else 0
+
+fn bad_reversed(s : String, a : {v : Int | v >= 0 and v <= string_length(s)}) : String =
+  string_slice(s, string_length(s), a)
+
+fn bad_end(s : String) : String = string_slice(s, 0, string_length(s) + 1)
+
+fn bad_start(s : String) : String = string_slice(s, 0 - 1, string_length(s))
+
+fn bad_literal(u : ()) : Int = string_index("åb", 3)
+
+fn takes_nonempty(s : {v : String | string_length(v) > 0}) : Int = string_index(s, 0)
+
+fn bad_empty(s : String) : Int = takes_nonempty(s)
+
+fn bad_partial(s : String) : Int = let f = string_index(s) in f(0)
+
+fn bad_byte(s : String, i : {v : Int | v >= 0 and v < string_length(s)}) : {v : Int | v < 256} =
+  string_index(s, i)
+
+fn bad_append(a : String, b : {v : String | string_length(v) > 0}) : Int = string_index(a + b, 0)
+
+measure len(xs : List(a)) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => 1 + len(r)
+  end
+
+measure positive(xs : List(Int)) : Bool =
+  match xs with
+  | Nil => true
+  | Cons(x, r) => x > 0 and positive(r)
+  end
+
+fn first(xs : {v : List(Int) | len(v) > 0}) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(x, _) => x
+  end
+
+fn bad_empty_list(u : ()) : Int = first(Nil)
+
+fn bad_unknown(xs : List(Int)) : Int = first(xs)
+
+fn bad_shorter(x : Int, xs : List(Int)) : {v : List(Int) | len(v) == len(xs)} = Cons(x, xs)
+
+fn bad_negative_length(xs : List(Int)) : {v : Int | v >= len(xs)} = 0
+
+fn bad_tail(xs : {v : List(Int) | len(v) > 0}) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => first(r)
+  end
+
+fn bad_sign(x : Int, xs : {v : List(Int) | positive(v)}) : {v : List(Int) | positive(v)} =
+  Cons(x, xs)
+
+fn clamp(n : Int) : Int = if n < 0 then 0 else n
+fn digit(n : Int) : Bool = n >= 0 and n < 10
+fn with_digit(n : {v : Int | digit(v)}) : Int = n
+
+fn bad_clamp(n : Int) : {v : Int | v == clamp(n)} = n
+
+fn bad_digit(n : Int) : Int = if n < 10 then with_digit(n) else 0
+
+fn bad_branch(n : Int) : Int = if digit(n) then 0 else with_digit(n)
+
+fn bad_local(digit : Int -> Bool, n : Int) : Int = if digit(n) then with_digit(n) else 0
+
+measure bad_promises(xs : List(a)) : {v : Int | v > 0} =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => 1 + bad_promises(r)
+  end
+
+let cap = 5
+
+fn bad_own_cap(cap : Int) : {v : Int | v < cap} = 4

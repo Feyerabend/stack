@@ -1,0 +1,8 @@
+data V where mkV : Π(A : Type). (A → V) → V
+:let dom = (\v. indrec V (\_. Type : Π(_ : V). Type_1) (\A f. A : Π(A : Type). Π(f : Π(_ : A). V). Type) v : Π(_ : V). Type)
+:let fam = (\v. indrec V (\v. Π(_ : dom v). V : Π(_ : V). Type) (\A f. f : Π(A : Type). Π(f : Π(_ : A). V). Π(_ : A). V) v : Π(v : V). Π(_ : dom v). V)
+:let mem = (\x y. Σ(a : dom y). Id V (fam y a) x : Π(x : V). Π(y : V). Type)
+:let NotIn = (Σ(x : V). Π(_ : mem x x). Empty : Type)
+:let R = (mkV NotIn (\p. fst p : Π(_ : NotIn). V) : V)
+:let notRR = (\m. J V (fst (fst m)) (\z p. Π(_ : mem z z). Empty : Π(z : V). Π(p : Id V (fst (fst m)) z). Type) (snd (fst m)) R (snd m) m : Π(_ : mem R R). Empty)
+:let bad_russell = (\u. notRR ((R, notRR), refl R) : Π(_ : Unit). Empty)

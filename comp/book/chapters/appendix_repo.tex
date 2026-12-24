@@ -2,8 +2,9 @@
 \chapter{A Map of the Code}
 \label{app:repo}
 
-The companion repository is three independent trees, one per part. This appendix
-says what is in each and in what order to read it. Every tree has the same five or
+The companion repository is three independent trees, one per part, and one directory of proofs
+beside them. This appendix
+says what is in each and in what order to read it. Every one of the three trees has the same five or
 six top-level names, so learning one is learning all three:
 
 \begin{center}
@@ -58,13 +59,26 @@ The proof strand answers Part~\ref{part:prove}'s question --- what can the langu
 actually promise? --- and it is shaped differently from the other two, because its
 subject is a verifier rather than a compiler. Its \lstinline!oracle/! is the checker,
 grown from the type inferencer into one that discharges refinement obligations. Its
-\lstinline!fixtures/! are the one hundred and sixty-seven refinement programs, most of
+\lstinline!fixtures/! are the one hundred and seventy-seven refinement programs, most of
 them a safe program paired with the mutant that should fail. Its \lstinline!harness/! holds the three
 adversarial programs of Appendix~\ref{app:method}. And it carries a second body of
 work the others do not: \lstinline!lark-formal/!, the machine-checked metatheory ---
 the type system's soundness written as a proof and checked by \lstinline!lcore/!, the
 small proof kernel that certifies it. This is the tree where the language stops
 testing itself and starts proving things, about programs and then about itself.
+
+\section{\texttt{proof/}}
+
+The three trees lie together in one directory. Next to that directory is \texttt{proof/}, and it is of another kind: a project in the proof
+assistant Lean, which has to be installed to run it. It holds the checker with a proof that the
+interlude on page~\pageref{il:whochecks} describes, and the theorems of
+Chapter~\ref{ch:theorems}. \texttt{proof/Proof/} has the mathematics: a model of Lark, the
+machine that runs it, the checker and the proof that it is right, and the type theory of
+\texttt{lcore} with a proof that it is consistent. \texttt{proof/lark-check/} reads Lark
+files and hands them to the checker. \texttt{proof/lcore-hott/} and
+\texttt{proof/lcore-cubical/} go a step beyond the book, to the equalities between types that
+Chapter~\ref{ch:checker} only mentions. The command \lstinline!lake build! checks every proof, and
+\texttt{proof/README.md} says exactly what has been proved and what has not.
 
 \section{Deliberate duplication}
 

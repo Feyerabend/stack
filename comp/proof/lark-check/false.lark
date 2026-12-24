@@ -1,0 +1,144 @@
+module False
+
+(* No theorem here is true, or it lacks a proof. All of them must be turned down. *)
+
+fn append(xs : List(Int), ys : List(Int)) : List(Int) =
+  match xs with
+  | Nil => ys
+  | Cons(h, t) => Cons(h, append(t, ys))
+  end
+
+fn reverse(xs : List(Int)) : List(Int) =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => append(reverse(t), Cons(h, Nil))
+  end
+
+fn insert(x : Int, xs : List(Int)) : List(Int) =
+  match xs with
+  | Nil => Cons(x, Nil)
+  | Cons(h, t) => if x <= h then Cons(x, Cons(h, t)) else Cons(h, insert(x, t))
+  end
+
+fn sorted(xs : List(Int)) : Bool =
+  match xs with
+  | Nil => true
+  | Cons(a, t) =>
+      match t with
+      | Nil => true
+      | Cons(b, _) => if a <= b then sorted(t) else false
+      end
+  end
+
+fn size(xs : List(Int)) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(_, t) => 1 + size(t)
+  end
+
+(* Never gives an answer. *)
+fn grow(n : Int) : Int = 1 + grow(n)
+
+(* Stops only for some numbers. *)
+fn down(n : Int) : Int = if n == 0 then 0 else down(n - 1)
+
+(* The wrong order. *)
+(*|
+theorem append_comm(xs : List(Int), ys : List(Int)) : append(xs, ys) = append(ys, xs)
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, rewrite append_comm(t, ys)
+  end
+
+theorem reverse_same(xs : List(Int)) : reverse(xs) = xs
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, rewrite reverse_same(t)
+  end
+|*)
+
+(* The condition that `xs` is sorted is missing. *)
+(*|
+theorem insert_sorted(x : Int, xs : List(Int)) : sorted(insert(x, xs)) = true
+  by induction xs with
+  | Nil => compute
+  | Cons(a, t) => cases x <= a with
+      | true => compute
+      | false => compute, rewrite insert_sorted(x, t)
+      end
+  end
+|*)
+
+(* The condition is there, but says too little. *)
+(*|
+theorem positive_size(xs : List(Int), n : Int) : if n <= size(xs) then n = size(xs)
+  by arith
+|*)
+
+(* The theorem is used for the whole of `xs`, and not for a part of it. *)
+(*|
+theorem circle(xs : List(Int)) : size(xs) = 0
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => rewrite circle(Cons(h, t))
+  end
+|*)
+
+(* The theorem is used before it is proved, first by itself and then by another. *)
+(*|
+theorem itself(n : Int) : n = 0
+  by rewrite itself(n)
+
+theorem before(n : Int) : n = 1
+  by rewrite after(n)
+
+theorem after(n : Int) : n = 1
+  by rewrite before(n)
+|*)
+
+(* A case is missing. *)
+(*|
+theorem empty(xs : List(Int)) : xs = Nil
+  by cases xs with
+  | Nil => compute
+  end
+|*)
+
+(* Division rounds, and does not give a number when the divisor is 0. *)
+(*|
+theorem halves(n : Int) : n / 2 * 2 = n
+  by arith
+
+theorem by_zero(n : Int) : n / 0 = 0
+  by arith
+
+theorem by_zero_same(n : Int) : n / 0 - n / 0 = 0
+  by compute
+|*)
+
+(* Would be true for all `n` if `grow(n)` had a value, and then 0 would be 1. *)
+(*|
+theorem grows(n : Int) : grow(n) = grow(n) + 1
+  by compute
+
+theorem zero_is_one(n : Int) : grow(n) - grow(n) = 1
+  by compute
+
+theorem down_zero(n : Int) : down(n) = 0
+  by compute
+|*)
+
+(* Out of a false fact follows anything, but here the fact is not false. *)
+(*|
+theorem order(a : Int, b : Int) : if a <= b then b <= a = true
+  by arith
+
+theorem products(a : Int, b : Int) : a * b = a + b
+  by arith
+
+theorem inductive_number(n : Int) : n * 0 = n
+  by induction n with
+  | true => compute
+  | false => compute
+  end
+|*)

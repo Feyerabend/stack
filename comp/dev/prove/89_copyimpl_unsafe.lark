@@ -1,0 +1,14 @@
+(* The mutant of 89_copyimpl_safe: the field is always an IO. *)
+
+module CopyImplUnsafe
+
+type Box = | Box of IO
+
+impl Copy for Box = {}
+
+fn open(b : Box) : IO = match b with | Box(x) => x end
+
+fn main(io : IO) : IO =
+  let b = Box(io) in
+  let a = print(open(b), "one") in
+  print(open(b), "two")

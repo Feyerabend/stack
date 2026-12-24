@@ -77,13 +77,17 @@ applies (`make run`).
 and the machine-checked soundness proof in [`lark/formal/proof/`](./lark/formal/proof/).
 [`solutions/`](./solutions/) holds worked solutions to the chapter exercises.
 
+Corrections to the printed book are listed in [`ERRATA.md`](./ERRATA.md).
+
 
 ### Continued in the repository `comp` ..
 
 The printed book is now finished, but the *independent companion* book
 still lives. It is for you to __download__ for __free__ as a [PDF](./comp/book/).
 The first part is about a self-hosting Lark: Lark compiling Lark,
-the ultimate self-test, now complete. Next come optimizations.
+the ultimate self-test. Next come optimizations.
 They were mentioned only briefly in the book, at a theoretical level;
 here they are worked out in practice. Finally, affine and refinement
-types make their entrance in relation to proofs. Everything lives in [comp](./comp).
+types make their entrance in relation to proofs, and the last chapter
+proves theorems about Lark programs. The checker behind them is itself proved
+correct, in Lean, in [comp/proof](./comp/proof). Everything lives in [comp](./comp).

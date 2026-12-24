@@ -69,6 +69,8 @@ trait Mix a = {
 type Box = | Box of Int
 type Cup = | Cup of Int | Empty
 
+impl Copy for Box = {}
+
 impl Mix for Box = {
   fn mix(b, k) = match b with | Box(n) => n * 10 + k end
 }
@@ -87,6 +89,8 @@ trait Mix a = {
 type Box = | Box of Int
 type Cup = | Cup of Int
 
+impl Copy for Cup = {}
+
 impl Mix for Box = {
   fn mix(b) = match b with | Box(n) => fn(k) => n + k end
 }
@@ -102,6 +106,8 @@ trait Pick a = {
 }
 
 type Box = | Box of String
+
+impl Copy for Box = {}
 
 impl Pick for Box = {
   fn pick(b, s, q, c) =
@@ -137,6 +143,9 @@ trait Mix a = {
 
 type Box = | Box of Int
 type Opt a = | None | Some of a
+
+impl Copy for Box = {}
+impl Copy for Opt = {}
 
 impl Mix for Int = { fn mix(n, k) = n * 10 + k }
 impl Mix for Float = { fn mix(x, k) = float_to_int(x) - k }
@@ -375,7 +384,7 @@ PROGRAMS: dict[str, tuple[str, str, str]] = {
     "any type, in an impl":     (OPT + "type Two a = | Two of a, a\nimpl Show for Two(a) = {\n"
                                  "  fn show(t) = match t with | Two(x, y) => b(x == y) end\n}\n",
                                  'show(Two("a" + "b", "ab")) + show(Two(1, 2)) + show(3)', "yn3"),
-    "any type, shown":          ("type Coin = | Coin of Int\n"
+    "any type, shown":          ("type Coin = | Coin of Int\nimpl Copy for Coin = {}\n"
                                  "impl Show for Coin = { fn show(c) = match c with | Coin(n) => show(n) + \"kr\" end }\n"
                                  "impl Show for List = {\n"
                                  "  fn show(xs) = match xs with | Nil => \".\" | Cons(x, r) => show(x) + \",\" + show(r) end\n}\n"
@@ -745,7 +754,7 @@ IMPORTS = {
     "import without an impl": (
         "import Weights\nfn more(x) = twice(x) + weigh(x)\n", "show(next(3))", "4"),
     "import, and give the impl": (
-        "import Weights\ntype Box = | Box of Int\nimpl Weight for Box = {\n"
+        "import Weights\ntype Box = | Box of Int\nimpl Copy for Box = {}\nimpl Weight for Box = {\n"
         "  fn weigh(b) = match b with | Box(n) => n end\n}\n", "show(twice(Box(4)))", "8"),
     "import of an import": ("import Pairs\n", "write(wrap(first + 3))", "[5]"),
     "import both, outer first": (

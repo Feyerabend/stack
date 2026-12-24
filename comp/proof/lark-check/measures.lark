@@ -1,0 +1,126 @@
+(* Measures and own functions in conditions. Everything here is to be accepted. *)
+module Measures
+
+type IntList = | Empty | Link of Int, IntList
+type Tree a = | Leaf | Node of Tree(a), a, Tree(a)
+type Colour = | Red | Green | Blue
+
+(* Measures. *)
+
+measure len(xs : List(a)) : {v : Int | v >= 0} =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => 1 + len(r)
+  end
+
+measure total(xs : IntList) : Int =
+  match xs with
+  | Empty => 0
+  | Link(x, r) => x + total(r)
+  end
+
+measure positive(xs : IntList) : Bool =
+  match xs with
+  | Empty => true
+  | Link(x, r) => x > 0 and positive(r)
+  end
+
+measure single(xs : IntList) : Bool =
+  match xs with
+  | Empty => false
+  | Link(_, r) => match r with | Empty => true | Link(_, _) => false end
+  end
+
+measure count(t : Tree(a)) : {v : Int | v >= 0} =
+  match t with
+  | Leaf => 0
+  | Node(l, _, r) => count(l) + 1 + count(r)
+  end
+
+fn length(xs : List(a)) : {v : Int | v == len(xs)} =
+  match xs with
+  | Nil => 0
+  | Cons(_, r) => 1 + length(r)
+  end
+
+fn first(xs : {v : List(Int) | len(v) > 0}) : {v : Int | len(xs) > 0} =
+  match xs with
+  | Nil => 0
+  | Cons(x, _) => x
+  end
+
+fn append(xs : List(a), ys : List(a)) : {v : List(a) | len(v) == len(xs) + len(ys)} =
+  match xs with
+  | Nil => ys
+  | Cons(x, r) => Cons(x, append(r, ys))
+  end
+
+fn map_list(f : a -> b, xs : List(a)) : {v : List(b) | len(v) == len(xs)} =
+  match xs with
+  | Nil => Nil
+  | Cons(x, r) => Cons(f(x), map_list(f, r))
+  end
+
+fn nth(xs : List(Int), i : {v : Int | v >= 0 and v < len(xs)}) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(x, r) => if i == 0 then x else nth(r, i - 1)
+  end
+
+fn third(a : Int, r : List(Int)) : Int = nth(Cons(a, Cons(2, Cons(3, r))), 2)
+
+fn increase(xs : IntList, n : Int) : {v : IntList | total(v) == total(xs) + n} = Link(n, xs)
+
+fn push(x : Int, xs : {v : IntList | positive(v)}) : {v : IntList | positive(v)} =
+  if x > 0 then Link(x, xs) else xs
+
+fn head(xs : {v : IntList | positive(v)}) : {v : Int | v > 0} =
+  match xs with
+  | Empty => 1
+  | Link(x, _) => x
+  end
+
+fn singleton(x : Int) : {v : IntList | single(v)} = Link(x, Empty)
+
+fn mirror(t : Tree(a)) : {v : Tree(a) | count(v) == count(t)} =
+  match t with
+  | Leaf => Leaf
+  | Node(l, x, r) => Node(mirror(r), x, mirror(l))
+  end
+
+(* Own functions. *)
+
+let limit = 10
+let half : Int = limit / 2
+
+fn clamp(n : Int) : Int = if n < 0 then 0 else n
+fn largest(a : Int, b : Int) : Int = if a < b then b else a
+fn digit(n : Int) : Bool = n >= 0 and n < limit
+fn number(f : Colour) : Int = match f with | Red => 0 | Green => 1 | Blue => 2 end
+
+fn clamped(n : Int) : {v : Int | v == clamp(n) and v >= 0} = clamp(n)
+
+fn with_digit(n : {v : Int | digit(v)}) : {v : Int | v <= 9} = n
+
+fn try_digit(n : Int) : Int = if digit(n) then with_digit(n) else with_digit(3)
+
+fn at_least_zero(n : {v : Int | largest(v, 0) == v}) : {v : Int | v >= 0} = n
+
+fn largest_of(a : Int, b : Int, c : Int) : {v : Int | v >= a and v >= b and v >= c} =
+  largest(a, largest(b, c))
+
+fn not_red(f : {v : Colour | number(v) != 0}) : Int =
+  match f with
+  | Red => 0
+  | Green => 1
+  | Blue => 2
+  end
+
+fn shadowed(limit : Int, n : {v : Int | v < limit}) : {v : Int | v < limit} = n
+
+(* An own string_length means its body, not the length. *)
+fn string_length(s : String) : Int = 0
+
+fn zero(s : {v : String | string_length(v) == 0}) : Int = 1
+
+fn with_zero(u : ()) : Int = zero("abc")

@@ -78,7 +78,8 @@ what you still have to take on faith. Not a logician. But no longer a stranger t
   laboratory: runnable, commented for a reader, candid about its own scars.
 - __The proofs__ (`formal/proof/`, and the strands: refinements, affinity, the
   fixpoint) - the summit the reader is walked toward, always in reachable steps with
-  the un-climbed parts named, not hidden.
+  the un-climbed parts named, not hidden. Beside them stands `proof/`, the same
+  questions in Lean: a checker that is proved right, and theorems about Lark programs.
 
 ### What this is *not* (the boundaries are features)
 

@@ -180,12 +180,15 @@ own without the others present. Inside each you will find the same shape: the Py
 oracle it is tested against, the Lark port or the checker that is the part's subject,
 the sample programs, and the harnesses that hold one against the other. The trees
 deliberately repeat shared files, because each is meant to be opened and run alone;
-the appendix that maps the code (Appendix~\ref{app:repo}) says what lives where.
+the appendix that maps the code (Appendix~\ref{app:repo}) says what lives where. Next
+to them is a fourth directory, \lstinline!proof/!, which belongs to the end of
+Part~\ref{part:prove}. It is the only part that needs more than Python and a C compiler, and
+the book can be read without running it.
 
 One convention runs through all of it, and it is the reason the repository exists:
 \emph{every claim in this book is checked by a program you can run}. When a chapter
 reports that a port matches the oracle on every sample, there is a harness that
-returns that verdict; when it reports that one hundred and sixty-seven refinement programs check as
+returns that verdict; when it reports that one hundred and seventy-seven refinement programs check as
 they should, there is a command that checks them; when it reports that a proof of the
 language's soundness goes through, there is a checker that accepts it or does not. You
 are not asked to take the counts on faith. You are handed the thing that produced

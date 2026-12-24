@@ -10,7 +10,8 @@ different things in each:
             dead pointer, and it reads like a reference, which is worse than
             saying nothing.
 
-Every \texttt{...} that looks like a path must resolve inside repo/, and every
+Every \texttt{...} that looks like a path must resolve inside repo/, or inside
+proof/, the Lean project that stands beside it, and every
 `make X` must be a real target of the strand it belongs to.  `make -C book paths`.
 
 Stubs used to be exempt: while a chapter was being written, its `\begin{stub}`
@@ -30,6 +31,7 @@ import sys
 
 BOOK = pathlib.Path(__file__).resolve().parent.parent
 REPO = BOOK.parent / "repo"          # the tree the reader actually gets
+PROOF = "proof/"                     # the Lean project, beside repo/ in our tree
 
 # \texttt{...} and \verb|...| — the two ways the prose sets a literal.
 CITE = re.compile(r'\\texttt\{([^{}]*)\}|\\verb\|([^|]*)\|')
@@ -91,7 +93,8 @@ def main() -> int:
                 # names a file we can look for.  Anything else is just a word.
                 if "/" not in cite:
                     continue
-                if not (REPO / cite.rstrip("/")).exists():
+                root = REPO.parent if cite.startswith(PROOF) else REPO
+                if not (root / cite.rstrip("/")).exists():
                     bad.append(f"{where}: prose cites {cite!r}, which does not exist "
                                f"in repo/ — the reader will go looking for it.")
 

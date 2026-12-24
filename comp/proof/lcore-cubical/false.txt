@@ -1,0 +1,239 @@
+-- Every line must fail with a type error. The lines are read after demo.cub.
+
+-- The ends of the path
+(<i> true : Path Bool true false)
+(<i> zero : Path Nat zero (succ zero))
+(\A x y. <i> x : Π(A : Type). Π(x : A). Π(y : A). Path A x y)
+(\A x y p. <i> p @ i : Π(A : Type). Π(x : A). Π(y : A). Path A x y → Path A y x)
+(\A x y p. <i> p @ ~i : Π(A : Type). Π(x : A). Π(y : A). Path A x y → Path A x y)
+(notnot_id : Path (Bool → Bool) not (\b. b))
+
+-- Two paths with the same ends are not the same path, and two lines with the same ends are not the same line
+(\A x p. <j> p : Π(A : Type). Π(x : A). Π(p : Path A x x). Path (Path A x x) (sym A x x p) p)
+(\A T a b q. q : Π(A : Type). Π(T : Path Type A A). Π(a : A). Π(b : A). PathP (<i> T @ i) a b → PathP (<i> T @ ~i) a b)
+
+-- The interval is not a Boolean algebra
+(\A x y p. <i> p @ (i ∧ ~i) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path A x y)
+(\A x y p. <j> <i> p @ (i ∧ ~i) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A x x) (<i> p @ (i ∧ ~i)) (<i> x))
+(\A x y p. <j> <i> p @ (i ∨ ~i) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A y y) (<i> p @ (i ∨ ~i)) (<i> y))
+(\A x y p. <i> <j> p @ (i ∨ j) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). PathP (<i> Path A x (p @ i)) (<j> x) p)
+
+-- funext requires a path at every point
+(\f g. <i> f : Π(f : Nat → Nat). Π(g : Nat → Nat). Path (Nat → Nat) f g)
+(funext Bool (\x. Bool) not (\b. b) notnot : Path (Bool → Bool) not (\b. b))
+(\A B f g h. <i> \x. h x @ ~i : Π(A : Type). Π(B : A → Type). Π(f : Π(x : A). B x). Π(g : Π(x : A). B x). (Π(x : A). Path (B x) (f x) (g x)) → Path (Π(x : A). B x) f g)
+
+-- A path is not a function, and an interval variable is not a value
+(\p. p true : Path Bool true true → Bool)
+(<i> i : Path Bool true true)
+(\x. <i> notnot x @ x : Π(x : Bool). Path Bool x x)
+(\b. b @ 0 : Bool → Bool)
+(PathP Bool true true : Type)
+
+-- The second component of a pair follows the first
+(\A B u v p. <i> (p @ i, snd u) : Π(A : Type). Π(B : A → Type). Π(u : Σ(x : A). B x). Π(v : Σ(x : A). B x). Path A (fst u) (fst v) → Path (Σ(x : A). B x) u v)
+((true, <i> false) : Σ(b : Bool). Path Bool b b)
+
+-- Universes
+(Type : Type)
+((Π(A : Type). A) : Type)
+(Path Type Nat Nat : Type)
+(\A. A : Type_1 → Type)
+
+-- The rest of the language
+(star : Empty)
+(\x. abort Bool x : Bool → Bool)
+(succ true : Nat)
+(true zero : Bool)
+(\b. boolrec (\x. Bool) zero true b : Bool → Bool)
+(\n. natrec (\x. Nat) zero (\k r. true) n : Nat → Nat)
+(\n. natrec (\x. Path Nat x zero) (<i> zero) (\k r. r) n : Π(n : Nat). Path Nat n zero)
+(\z. case (\x. Nat) (\n. n) (\b. b) z : Sum Nat Bool → Nat)
+(inl true : Sum Nat Bool)
+(\m. <i> m : Π(m : Nat). Path Nat (add m zero) m)
+
+-- Transport
+(\A B p x. transp (<i> p @ i) 1 x : Π(A : Type). Π(B : Type). Path Type A B → A → B)
+(\A B p x. <j> transp (<i> p @ i) j x : Π(A : Type). Π(B : Type). Π(p : Path Type A B). Π(x : A). Path B (transport A B p x) (transport A B p x))
+(\A B p x. transp (<i> p @ i) 0 x : Π(A : Type). Π(B : Type). Path Type A B → B → A)
+(\A B p x. transp (<i> p @ ~i) 0 x : Π(A : Type). Π(B : Type). Path Type A B → A → B)
+(\A x. <i> x : Π(A : Type). Π(x : A). Path A (transp (<i> A) 0 x) x)
+(\A P x u. <i> transp (<j> P x) (~i) u : Π(A : Type). Π(P : A → Type). Π(x : A). Π(u : P x). Path (P x) (subst A P x x (<i> x) u) u)
+(\A x P d. <i> d : Π(A : Type). Π(x : A). Π(P : Π(y : A). Path A x y → Type). Π(d : P x (<i> x)). Path (P x (<i> x)) (pathJ A x P d x (<i> x)) d)
+(\A x P d y p. transp (<i> P (p @ i) (<j> p @ j)) 0 d : Π(A : Type). Π(x : A). Π(P : Π(y : A). Path A x y → Type). P x (<i> x) → Π(y : A). Π(p : Path A x y). P y p)
+(\A B p x. <j> transp (<i> p @ (i ∧ j)) 0 x : Π(A : Type). Π(B : Type). Π(p : Path Type A B). Π(x : A). PathP (<j> p @ j) x (transport A B p x))
+(transp (<i> zero) 0 zero : Nat)
+
+-- Composition
+(<i> hcomp Nat [~i → <j> zero, i → <j> zero] (succ zero) : Path Nat zero zero)
+(\p. <i> hcomp Nat [i → <j> p @ j, i → <j> zero] zero : Path Nat zero zero → Path Nat zero zero)
+(\p. <i> <k> hcomp Nat [i → <j> p @ j, k → <j> zero] zero : Path Nat zero zero → Path (Path Nat zero zero) (<k> zero) (<k> zero))
+(<i> hcomp Nat [i → <j> true] zero : Path Nat zero zero)
+(\A x y z p q. <i> hcomp A [~i → <j> q @ j, i → <j> x] (p @ i) : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Path A x y → Path A y z → Path A x z)
+(\A x y z p q. <i> hcomp A [~i → <j> x, i → <j> q @ ~j] (p @ i) : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Path A x y → Path A y z → Path A x z)
+(\A x y z p q. <i> hcomp A [i → <j> q @ j] (p @ i) : Π(A : Type). Π(x : A). Π(y : A). Π(z : A). Path A x y → Path A y z → Path A x z)
+(\A x y p. <j> trans A x y y p (<i> y) : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path (Path A x y) (trans A x y y p (<i> y)) p)
+(\A x y p q. <j> p : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Π(q : Path A y y). Path (Path A x y) p (trans A x y y p q))
+(\A x y p q. <j> trans A x y y p q : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Π(q : Path A y y). Path (Path A x y) (trans A x y y p q) (trans A x y y p (<i> y)))
+(\A B p x y. <i> comp (<j> p @ j) [i → <j> x] x : Π(A : Type). Π(B : Type). Π(p : Path Type A B). Π(x : A). Π(y : B). Path B y y)
+(\A B p x. comp (<j> p @ j) [] x : Π(A : Type). Π(B : Type). Path Type A B → B → B)
+(\A x y p. hcomp A [1 → <j> p @ j] x : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path A x y)
+(\A x y p. <i> x : Π(A : Type). Π(x : A). Π(y : A). Π(p : Path A x y). Path A x (hcomp A [1 → <j> p @ j] x))
+(<i> zero : Path Nat (natrec (\x. Nat) zero (\k r. succ zero) (hcomp Nat [] (succ zero))) zero)
+
+-- Comparison of transports and compositions that are stuck
+(\A B p q x. <i> transport A B p x : Π(A : Type). Π(B : Type). Π(p : Path Type A B). Π(q : Path Type A B). Π(x : A). Path B (transport A B p x) (transport A B q x))
+(\A x y. <i> hcomp A [] x : Π(A : Type). Π(x : A). Π(y : A). Path A (hcomp A [] x) (hcomp A [] y))
+(\A A' a x. comp (<i> a @ i) [] x : Π(A : Type). Π(A' : Type). Π(a : Path Type A A'). A → A)
+(\A x. <j> (\z. zero : Path A (transp (<i> A) j x) (transp (<i> A) 0 x) → Nat) (<k> transp (<i> A) j x) : Π(A : Type). Π(x : A). Path Nat zero zero)
+(\A x. <j> (\z. zero : Path A (hcomp A [j → <i> x] x) (hcomp A [] x) → Nat) (<k> hcomp A [j → <i> x] x) : Π(A : Type). Π(x : A). Path Nat zero zero)
+
+-- Glue and equivalences
+(<i> Glue Bool [i → (Bool, \x. x)] : Path Type (Glue Bool []) Bool)
+(<i> Glue Bool [i → (Bool, (\x. true, snd (idEquiv Bool)))] : Path Type (Glue Bool []) Bool)
+(<i> Glue Bool [i → (Bool, (not, snd (idEquiv Bool)))] : Path Type (Glue Bool []) Bool)
+(\A B e. <i> Glue A [i → (B, e)] : Π(A : Type). Π(B : Type). Equiv A B → Path Type (Glue A []) B)
+(\A B e. <i> Glue B [~i → (A, e), i → (A, e)] : Π(A : Type). Π(B : Type). Equiv A B → Path Type A B)
+(\A B e e'. <i> Glue B [i → (A, e), i → (A, e')] : Π(A : Type). Π(B : Type). Equiv A B → Equiv A B → Path Type (Glue B []) A)
+(\A B e. <i> Glue B [i → (A, e), i → (B, idEquiv B)] : Π(A : Type). Π(B : Type). Equiv A B → Path Type (Glue B []) A)
+(\A. Glue Type [] : Type → Type)
+(\A B e. <i> ua A B e @ i : Π(A : Type). Π(B : Type). Equiv A B → Path Type B A)
+(\A B e. <i> A : Π(A : Type). Π(B : Type). Equiv A B → Path Type A B)
+(\A B e e'. <j> ua A B e : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(e' : Equiv A B). Path (Path Type A B) (ua A B e) (ua A B e'))
+(\A e. <j> <i> A : Π(A : Type). Π(e : Equiv A A). Path (Path Type A A) (ua A A e) (<i> A))
+(<j> <i> Bool : Path (Path Type Bool Bool) notPath (<i> Bool))
+(<j> notPath : Path (Path Type Bool Bool) notPath (ua Bool Bool (idEquiv Bool)))
+(isoToEquiv Bool Bool (\b. true, (\b. true, (\b. <i> true, \b. <i> true))) : Equiv Bool Bool)
+(isoToEquiv Nat Nat (\n. succ n, (\n. n, (\n. <i> n, \n. <i> n))) : Equiv Nat Nat)
+
+-- Elements of Glue
+(\A B e x. <i> glue [~i → x, i → fst e x] x : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(x : A). PathP (<i> ua A B e @ i) x (fst e x))
+(\A B e x y. <i> glue [~i → x, i → y] y : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(x : A). Π(y : B). PathP (<i> ua A B e @ i) x y)
+(\A B e x. <i> glue [i → fst e x] (fst e x) : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(x : A). PathP (<i> ua A B e @ i) x (fst e x))
+(\A x. glue [] x : Π(A : Type). A → A)
+(\A x. <i> glue [i → x] x : Π(A : Type). Π(x : A). Path (Glue A []) (glue [] x) (glue [] x))
+(\A x. glue [] x : Π(A : Type). Π(x : A). Glue Bool [])
+(<i> glue [~i → true, i → true] true : PathP (<i> notPath @ i) true true)
+(<i> glue [~i → true, ~i → false, i → false] false : PathP (<i> notPath @ i) true false)
+(\x. unglue x : Bool → Bool)
+(\A B e. <i> \g. unglue g : Π(A : Type). Π(B : Type). Π(e : Equiv A B). PathP (<i> ua A B e @ i → B) (fst e) (fst e))
+(\A e. <i> \g. unglue g : Π(A : Type). Π(e : Equiv A A). PathP (<i> ua A A e @ i → A) (\x. x) (\x. x))
+(\A x y. <i> x : Π(A : Type). Π(x : Glue A []). Π(y : Glue A []). Path (Glue A []) x y)
+(\A x y. <i> unglue x : Π(A : Type). Π(x : Glue A []). Π(y : Glue A []). Path A (unglue x) (unglue y))
+(\A x y. <i> x : Π(A : Type). Π(x : Glue A []). Π(y : A). Path (Glue A []) x (glue [] y))
+(\A x. <i> x : Π(A : Type). Π(x : Glue A []). Path A (unglue x) (unglue x))
+(\A B e t t' a p q. <i> glue [i → t] (p @ i) : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(t : A). Π(t' : A). Π(a : B). Π(p : Path B a (fst e t)). Π(q : Path B a (fst e t')). PathP (<i> Glue B [i → (A, e)]) (glue [] a) t')
+
+-- Transport along ua
+(<i> true : Path Bool (transport Bool Bool notPath true) true)
+(<i> false : Path Bool (transport Bool Bool (transU Bool Bool Bool notPath notPath) true) false)
+(<i> inl zero : Path Z (transport Z Z succPath (inl zero)) (inl zero))
+(<i> inl (succ zero) : Path Z (transport Z Z (symU Z Z succPath) (inl zero)) (inl (succ zero)))
+(\A B e x. <i> fst e x : Π(A : Type). Π(B : Type). Π(e : Equiv A B). Π(x : A). Path B (transport A B (ua A B e) x) (fst e x))
+(\A e x. ua_beta A A e x : Π(A : Type). Π(e : Equiv A A). Π(x : A). Path A (transport A A (ua A A e) x) x)
+(\A B p. <j> <i> hcomp Type [i → <j> p @ j] A : Π(A : Type). Π(B : Type). Π(p : Path Type A B). Path (Path Type A B) (<i> hcomp Type [i → <j> p @ j] A) p)
+(\A B p. <i> hcomp Type [i → <j> p @ ~j] A : Π(A : Type). Π(B : Type). Π(p : Path Type A B). Path Type (hcomp Type [] A) A)
+(\A B C p q. transU A B C p (symU B C q) : Π(A : Type). Π(B : Type). Π(C : Type). Path Type A B → Path Type B C → Path Type A C)
+(\p. true_false p : Path Bool (transport Bool Bool notPath true) (transport Bool Bool notPath true) → Empty)
+
+-- Comparison of Glue types and elements. With p the constant function \x. b is an equivalence,
+-- so t and t' go to the same element without being equal
+(\A B x. x : Π(A : Type). Π(B : Type). Glue A [] → Glue B [])
+(\A B e. <i> (\z. zero : Path Type (Glue B []) (Glue B [i → (A, e)]) → Nat) (<k> Glue B []) : Π(A : Type). Π(B : Type). Equiv A B → Path Nat zero zero)
+(\A B e b. <i> (\z. zero : Glue B [i → (A, e)] → Nat) (glue [] b) : Π(A : Type). Π(B : Type). Equiv A B → B → Path Nat zero zero)
+(\A x y. <i> glue [] x : Π(A : Type). Π(x : A). Π(y : A). Path (Glue A []) (glue [] x) (glue [] y))
+(\A B b p t t'. <i> (\z. zero : Glue B [i → (A, (\x. b, p))] → Nat) (glue [i → t, i → t'] b) : Π(A : Type). Π(B : Type). Π(b : B). isEquiv A B (\x. b) → A → A → Path Nat zero zero)
+(\A B b p t t'. <i> (\z. zero : Path (Glue B [i → (A, (\x. b, p))]) (glue [i → t] b) (glue [i → t'] b) → Nat) (<k> glue [i → t] b) : Π(A : Type). Π(B : Type). Π(b : B). isEquiv A B (\x. b) → A → A → Path Nat zero zero)
+(\A B b p t t' g. <i> (\z. zero : Path (Glue B [i → (A, (\x. b, p))]) (g @ i) (glue [i → t'] (unglue (g @ i))) → Nat) (<k> g @ i) : Π(A : Type). Π(B : Type). Π(b : B). Π(p : isEquiv A B (\x. b)). Π(t : A). Π(t' : A). PathP (<i> Glue B [i → (A, (\x. b, p))]) (glue [] b) t → Path Nat zero zero)
+(\A e. <i> (\z. zero : Type → Nat) (Glue A [i → (Type, e)]) : Π(A : Type). (Σ(f : Type → A). Π(y : A). Σ(c : Σ(x : Type). Path A y (f x)). Π(d : Σ(x : Type). Path A y (f x)). Path (Σ(x : Type). Path A y (f x)) c d) → Path Nat zero zero)
+
+-- The circle
+(<i> loop i : Path Nat base base)
+(<i> base : Path S1 base zero)
+(\x. <i> loop i : Π(x : S1). Path S1 x base)
+(\x. <i> x : Π(x : S1). Path S1 x base)
+(<j> <i> loop i : Path (Path S1 base base) loopP (<i> base))
+(<j> <i> loop i : Path (Path S1 base base) loopP (<i> loop (~i)))
+(<j> <i> loop j : Path (Path S1 base base) loopP loopP)
+(<i> <j> loop (i ∧ j) : Path (Path S1 base base) (<j> base) loopP)
+(<i> hcomp S1 [] (loop i) : Path S1 base base)
+(<i> hcomp S1 [] base : Path S1 (hcomp S1 [] base) base)
+(<i> hcomp S1 [i → <j> base] base : Path S1 base base)
+(<j> trans S1 base base base loopP (<i> base) : Path (Path S1 base base) (trans S1 base base base loopP (<i> base)) loopP)
+(<j> <i> base : Path (Path S1 base base) (trans S1 base base base loopP (sym S1 base base loopP)) (<i> base))
+(\x y. <i> hcomp S1 [] x : Π(x : S1). Π(y : S1). Path S1 (hcomp S1 [] x) (hcomp S1 [] y))
+(\x. loop x : S1 → S1)
+
+-- S1ind
+S1ind (\x. Nat) zero (<i> zero) zero
+S1ind (\x. Nat) true (<i> zero) base
+S1ind (\x. Nat) zero (<i> succ zero) base
+S1ind (\x. Nat) zero zero base
+S1ind (\x. Nat) zero (<i> true) base
+S1ind ((\x. Nat) : Nat → Type) zero (<i> zero) base
+S1ind (\x. zero) zero (<i> zero) base
+S1ind (\x. Path S1 base x) (<i> base) (<j> <i> loop (i ∧ j)) base
+S1ind (\x. Path S1 base x) (<i> base) (<j> <i> base) base
+(\P b l. S1ind P b (<i> b) base : Π(P : S1 → Type). Π(b : P base). Π(l : PathP (<i> P (loop i)) b b). P base)
+(\P b c l. S1ind P b l base : Π(P : S1 → Type). Π(b : P base). Π(c : P base). Π(l : PathP (<i> P (loop i)) b c). P base)
+(\P b l x. S1ind P b l x : Π(P : S1 → Type). Π(b : P base). Π(l : PathP (<i> P (loop i)) b b). Π(x : S1). P base)
+(\P b l x. S1ind (\y. P base) b l x : Π(P : S1 → Type). Π(b : P base). Π(l : PathP (<i> P (loop i)) b b). Π(x : S1). P base)
+(\x. <i> S1ind (\y. S1) base loopP x : Π(x : S1). Path S1 (S1ind (\y. S1) base loopP x) x)
+(\x. <i> S1ind (\y. S1) base loopP x : Π(x : S1). Path S1 (S1ind (\y. S1) base loopP x) (S1ind (\y. S1) base (<i> base) x))
+(\b c x. <i> S1ind (\y. Nat) b (<j> b) x : Π(b : Nat). Π(c : Nat). Π(x : S1). Path Nat (S1ind (\y. Nat) b (<j> b) x) (S1ind (\y. Nat) c (<j> c) x))
+(\x y. <i> S1ind (\z. S1) base loopP x : Π(x : S1). Π(y : S1). Path S1 (S1ind (\z. S1) base loopP x) (S1ind (\z. S1) base loopP y))
+(<i> loop i : Path S1 (S1ind (\y. S1) base loopP (hcomp S1 [] base)) base)
+
+-- The number of turns
+(<i> inl zero : Path Z (encode base loopP) (inl zero))
+(<i> inr zero : Path Z (encode base loopP) (inr zero))
+(<i> inl (succ zero) : Path Z (encode base (trans S1 base base base loopP loopP)) (inl (succ zero)))
+(<i> inl (succ zero) : Path Z (encode base (sym S1 base base loopP)) (inl (succ zero)))
+(\z. <i> z : Π(z : Z). Path Z (transp (<i> code (loop i)) 0 z) z)
+(\x. transp (<i> code (loop i)) 0 x : S1 → Z)
+(\h. one_zero h : Path Z (inl zero) (inl zero) → Empty)
+(\x p. encode x p : Π(x : S1). Path S1 base x → Z)
+
+-- Id: refl requires the same ends, and idp requires the path to be constant on its side
+(refl zero : Id Nat zero (succ zero))
+(refl zero : Path Nat zero zero)
+(<i> zero : Id Nat zero zero)
+(refl true : Id Nat zero zero)
+(idp 1 (<i> loop i) : Id S1 base base)
+(<k> idp k (<i> loop i) : Path (Id S1 base base) (idp 0 (<i> loop i)) (refl base))
+(<k> idp (k ∨ ~k) (<i> loop (i ∧ k)) : Path (Id S1 base base) (refl base) (idp 0 (<i> loop i)))
+(idp 0 (<i> loop i) : Id S1 base base → Nat)
+(idp 0 zero : Id Nat zero zero)
+(idp 0 (<i> zero) : Id Nat zero (succ zero))
+idp 0 (<i> zero)
+-- The side belongs to the value: the same path with a different side is not equal as it stands
+(\A x. <k> refl x : Π(A : Type). Π(x : A). Path (Id A x x) (idp 0 (<i> x)) (refl x))
+(\A x. <k> idp 0 (<i> x) : Π(A : Type). Π(x : A). Path (Id A x x) (idp 0 (<i> x)) (refl x))
+(\q. <k> q : Π(q : Id Nat zero zero). Path (Id Nat zero zero) q (idp 0 (unidp q)))
+(\A x. <k> <j> transp (<i> Id A x x) j (refl x) : Π(A : Type). Π(x : A). Path (Path (Id A x x) (transp (<i> Id A x x) 0 (refl x)) (refl x)) (<j> transp (<i> Id A x x) j (refl x)) (<j> refl x))
+-- The type Id
+Id Nat zero true
+Id zero zero zero
+(Id Type Nat Nat : Type)
+-- unidp and J
+unidp zero
+unidp (<i> zero : Path Nat zero zero)
+(\A x y q. <i> unidp q @ i : Π(A : Type). Π(x : A). Π(y : A). Id A x y → Path A y x)
+J Nat zero (\y. Nat) zero zero (refl zero)
+J Nat zero (\y q. zero) zero zero (refl zero)
+J Nat zero (\y q. Nat) true zero (refl zero)
+J Nat zero (\y q. Nat) zero (succ zero) (refl zero)
+J Nat true (\y q. Nat) zero zero (refl zero)
+J Nat zero (\y q. Nat) zero zero (<i> zero)
+J Nat zero ((\y q. Nat) : Bool → Id Nat zero zero → Type) zero zero (refl zero)
+J Nat zero ((\y q. Nat) : Π(y : Nat). Id Nat y zero → Type) zero zero (refl zero)
+J Nat zero ((\y q. zero) : Π(y : Nat). Id Nat zero y → Nat) zero zero (refl zero)
+J Nat zero (\y q. Id Nat zero y) (refl (succ zero)) zero (refl zero)
+(\A x y q. J A x (\z r. Id A x z) (refl x) y q : Π(A : Type). Π(x : A). Π(y : A). Id A x y → Id A y x)
+(\B d. <k> d : Π(B : Type). Π(d : B). Path B (J Nat zero (\y q. B) d zero (idp 0 (<i> zero))) d)
+-- J on an unknown identity compares the starting values, and the family must range over exactly that type
+(\q. <i> J Nat zero (\y r. Nat) zero zero q : Π(q : Id Nat zero zero). Path Nat (J Nat zero (\y r. Nat) zero zero q) (J Nat zero (\y r. Nat) (succ zero) zero q))
+J Type_1 Nat ((\y q. Nat) : Π(y : Type). Id Type_1 Nat y → Type) zero Nat (refl Nat : Id Type_1 Nat Nat)
+(\K. <n> <k> <l> hcomp Nat [k → <i> hcomp Nat [l → <m> K (loop (i ∧ (~i ∧ m))) (loop (m ∧ (~m ∧ i)))] (K base base)] (hcomp Nat [l → <m> K base base] (K base base)) : Π(K : S1 → S1 → Nat). Path (PathP (<k> Path Nat (hcomp Nat [k → <i> hcomp Nat [0 → <m> K (loop (i ∧ (~i ∧ m))) (loop (m ∧ (~m ∧ i)))] (K base base)] (hcomp Nat [0 → <m> K base base] (K base base))) (hcomp Nat [k → <i> hcomp Nat [1 → <m> K (loop (i ∧ (~i ∧ m))) (loop (m ∧ (~m ∧ i)))] (K base base)] (hcomp Nat [1 → <m> K base base] (K base base)))) (<l> hcomp Nat [0 → <i> hcomp Nat [l → <m> K (loop (i ∧ (~i ∧ m))) (loop (m ∧ (~m ∧ i)))] (K base base)] (hcomp Nat [l → <m> K base base] (K base base))) (<l> hcomp Nat [1 → <i> hcomp Nat [l → <m> K (loop (i ∧ (~i ∧ m))) (loop (m ∧ (~m ∧ i)))] (K base base)] (hcomp Nat [l → <m> K base base] (K base base)))) (<k> <l> hcomp Nat [k → <i> hcomp Nat [l → <m> K (loop (i ∧ (~i ∧ m))) (loop (m ∧ (~m ∧ i)))] (K base base)] (hcomp Nat [l → <m> K base base] (K base base))) (<k> <l> hcomp Nat [k → <i> hcomp Nat [l → <m> K (loop (m ∧ (~m ∧ i))) (loop (i ∧ (~i ∧ m)))] (K base base)] (hcomp Nat [l → <m> K base base] (K base base))))
+(<n> idp 0 still : Path (Id Nat zero zero) (idp 0 still) (idp 1 still))
+(\q. <i> J Nat zero alwaysNatJ zero zero q : Π(q : Id Nat zero zero). Path Nat (J Nat zero alwaysNatJ zero zero q) (J Nat zero alwaysNatJ (succ zero) zero q))

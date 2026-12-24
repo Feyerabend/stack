@@ -59,6 +59,21 @@ true for its whole scope. In a language with mutation the rule would be unsound.
 The permission is paid for by purity and nothing else. (`prove/06_affine_mention.lark`
 makes the claim; `06_affine_control.lark` shows the binding really is affine.)
 
+### `Copy` through generic code
+
+`07` counts the uses of a name whose type is known where it is bound, and takes a type
+variable to be `Copy`. So `fn dup(x : a) : (a, a) = (x, x)` is accepted there, and so is
+`dup(io)`. Here a definition carries what it needs of its type variables, and each use of
+it must meet the need:
+
+- a name that is used more than once has a `Copy` type, also when a pattern binds it;
+- so has a name that a lambda captures;
+- so has an argument that a partially applied function holds.
+
+Nothing is written in the program for this; the needs are inferred. `impl Copy` is
+refused for a type with a field that is not `Copy`. The pairs `85` to `89` in `prove/`
+show one case each, and the code is under "Copy needs" in `src/infer.py`.
+
 The sharper half, which the literature is thin on: *the predicate is free, but the
 runtime guard that establishes it is not.* `if size(b) > 0 then take(b, 0)`
 *evaluates* `b` and then passes it on — two uses — so the affine checker rejects it
@@ -653,7 +668,7 @@ checks means it is worse than useless.
 | `drift`        | *9 identical / 16 extended / 3 added / 0 missing* |
 | `conservative` | *90 ok / 0 fail / 0 skip* (45 files × `infer` + `cek`) |
 | `solver`       | *16 ok / 0 fail* (incl. 2 grey-region cases only splintering can decide) |
-| `prove`        | *167 ok / 0 fail* (mostly safe/unsafe pairs; the safe ones are also *run*) |
+| `prove`        | *177 ok / 0 fail* (mostly safe/unsafe pairs; the safe ones are also *run*) |
 | `robust`       | *45 ok / 0 fail / 0 crash* (07's whole corpus, verdicts pinned) |
 | `fuzz`         | *3000 cases / 0 unsound* (2556 agreed, 135 SAT with no model in the box, 309 too big) |
 | `adversary`    | *clean* — of 150 random programs, every one the checker proved then ran without crashing, and erasure held |

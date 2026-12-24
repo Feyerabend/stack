@@ -1,0 +1,9 @@
+(* 87 — a lambda may capture what is Copy.  The io is passed to it. *)
+
+module CapturedSafe
+
+fn main(io : IO) : IO =
+  let n = 20 in
+  let g = fn(i, m) => print(i, int_to_string(n + m)) in
+  let io = g(io, 1) in
+  g(io, 2)

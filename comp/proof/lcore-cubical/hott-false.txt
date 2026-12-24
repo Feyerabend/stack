@@ -1,0 +1,14 @@
+-- The false theorems in lcore-hott/checks.txt, carried over in the same way as hott.cub.
+(uabeta Bool Bool notE true : Id Bool (coe Bool Bool notPath true) true)
+(uabeta Z Z succE (pos zero) : Id Z (coe Z Z succPath (pos zero)) (pos zero))
+(trloop : Π(z : Z). Id Z (tr S1 code base base loopId z) (predZ z))
+(trloop (pos zero) : Id Z (encode base loopId) (pos zero))
+(S1recloop Type Z succPath : Id (Id Type Z Z) (apcode base loopId) (refl Z))
+(refl loopId : Id Omega loopId (refl base))
+(refl (refl Bool) : Id (Id Type Bool Bool) notPath (refl Bool))
+(refl (refl base) : Id Omega (trans S1 base base base loopId loopId) (refl base))
+S1indId Dec loopZ (refl loopZ) base
+S1indId (\x. Id S1 x x : S1 → Type) (refl base) loopId base
+(hom : Π(p : Omega). Π(q : Omega). Id Z (encode base (trans S1 base base base p q)) (addZ (encode base p) (encode base p)))
+((encode base, (\_. refl base, (encdec, decenc base))) : Qinv Omega Z)
+(ua Type Type ((\x. x), ((\x. x), ((\x. refl x), (\x. refl x)))) : Id Type_1 Type Type)

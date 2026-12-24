@@ -1,0 +1,311 @@
+%% Theorems in Lark
+\chapter{Theorems in Lark}
+\label{ch:theorems}
+
+Reverse a list, and reverse the result. You have the list you started with. Nobody who
+has written \texttt{reverse} doubts it, and nothing in this book so far can say it. A
+refinement can say that the answer is as long as the argument, or that its elements add up
+to the same sum. It cannot say \emph{the same list}, because the checker of
+Chapter~\ref{ch:refinement} is not allowed to do the one thing the claim needs: argue about
+every list at once, the long ones by way of the shorter.
+
+This chapter adds that. The programmer writes the claim next to the function, and writes the
+reason too, in small steps. The machine does not look for the reason. It checks that each step
+is one. In return for the extra work, the claims may be about what a function \emph{does},
+and not only about the shape of what it returns.
+
+\section{A claim, and the reason for it}
+
+Here are two functions that every functional programmer has written.
+
+\begin{lstlisting}[style=prog]
+fn append(xs : List(Int), ys : List(Int)) : List(Int) =
+  match xs with
+  | Nil => ys
+  | Cons(h, t) => Cons(h, append(t, ys))
+  end
+
+fn reverse(xs : List(Int)) : List(Int) =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => append(reverse(t), Cons(h, Nil))
+  end
+\end{lstlisting}
+
+\noindent Appending the empty list on the left changes nothing, and the program says so in its
+first case. Appending it on the \emph{right} changes nothing either, but no line of the program
+says that. It is a \emph{theorem}\index{theorem} about the program, and it is written like this:
+
+\begin{lstlisting}[style=prog]
+theorem append_nil(xs : List(Int)) : append(xs, Nil) = xs
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, rewrite append_nil(t)
+  end
+\end{lstlisting}
+
+\noindent The first line is the claim. It has a name and parameters, as a function has, and it
+holds for every value of the parameters. The single \texttt{=} is not the operator
+\texttt{==}. The operator is computed when the program runs, and gives a boolean. The sign
+in a theorem says that its two sides, run on any list whatever, give the same value.
+
+What follows \texttt{by} is the proof, and it is worth reading slowly once. There are two ways
+to build a list, so there are two cases. If \texttt{xs} is \texttt{Nil}, then \texttt{compute}:
+run both sides, and see that they are both \texttt{Nil}. If \texttt{xs} is \texttt{Cons(h, t)},
+then \texttt{compute} takes the left side one step, as far as it can go without knowing
+\texttt{t}, and leaves this to show:
+
+\begin{lstlisting}[style=prog]
+Cons(h, append(t, Nil)) = Cons(h, t)
+\end{lstlisting}
+
+\noindent The two sides differ only in \texttt{append(t, Nil)} against \texttt{t}. That those
+are the same is the claim itself, for the shorter list \texttt{t}. So \texttt{rewrite
+append\_nil(t)} replaces the one by the other, the sides are the same text, and the case is done.
+
+\section{Induction is recursion}
+
+Using a claim to prove the claim ought to worry you. It is the shape of every circular argument
+there is. What makes this one sound is something you already rely on whenever you write a
+recursive function: the call is on a smaller thing.\index{induction}
+
+Read the theorem again as a function. It takes a list and returns a reason. For the empty list
+it returns one at once. For \texttt{Cons(h, t)} it calls itself on \texttt{t}, gets the reason
+for \texttt{t}, and adds a step. Handed a list of a thousand elements it would call itself a
+thousand times and return, since every call is on a part of the last and a list has only so many
+parts. That is all induction is. The programmer who can write \texttt{length} has been doing it
+all along, and was never told.
+
+And as a careless recursion never returns, a careless induction proves nothing. Ask for the
+claim at the whole list in place of its tail, and the checker says no:
+
+\begin{lstlisting}[style=prog]
+theorem circle(xs : List(Int)) : size(xs) = 0
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => rewrite circle(Cons(h, t))
+  end
+\end{lstlisting}
+
+\begin{lstlisting}[style=vfail]
+theorem circle: not proved: line 83: rewrite circle:
+    the argument of the induction hypothesis is not a part
+    of the variable the induction is on
+\end{lstlisting}
+
+\noindent It is the hole called recursion from page~\pageref{il:whochecks} and onwards, met from
+the other side. There, a loop was a proof of everything. Here the loop is what the rule
+forbids.
+
+There are five kinds of step in all, and the two not shown yet are small:
+
+\begin{center}
+\begin{tabular}{ll}
+\textbf{step} & \textbf{what it does} \\
+\hline
+\texttt{compute} & runs both sides as far as they go; they must meet \\
+\texttt{arith} & the sides are equal by linear arithmetic and what is known \\
+\texttt{rewrite} & uses a theorem already proved, or the induction hypothesis \\
+\texttt{cases} & one proof for each form a value can have \\
+\texttt{induction} & the same, and the claim may be used for the parts \\
+\end{tabular}
+\end{center}
+
+\section{When a proof gets stuck}
+
+Now the claim the chapter began with. The proof that worked for \texttt{append\_nil} is the
+natural one to try:
+
+\begin{lstlisting}[style=prog]
+theorem reverse_reverse(xs : List(Int)) :
+    reverse(reverse(xs)) = xs
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, rewrite reverse_reverse(t)
+  end
+\end{lstlisting}
+
+\begin{lstlisting}[style=vfail]
+theorem reverse_reverse: not proved: compute:
+    the sides are different
+    reverse(append(reverse(t), Cons(h, Nil)))
+    Cons(h, t)
+\end{lstlisting}
+
+\noindent The claim is true and the proof is not good enough. This happens constantly, and it is
+the point where proving starts to feel like programming, because the message is one you can work
+from. The two lines are what is left. The left one contains no \texttt{reverse(reverse(t))}, so
+there was nothing for the hypothesis to rewrite: an \texttt{append} stands in between. To move
+on, we need to know what \texttt{reverse} does to an \texttt{append}.
+
+That is a fact of its own, and worth a name of its own:
+
+\begin{lstlisting}[style=prog]
+theorem reverse_append(xs : List(Int), ys : List(Int)) :
+    reverse(append(xs, ys)) =
+      append(reverse(ys), reverse(xs))
+\end{lstlisting}
+
+\noindent Its proof gets stuck in turn, once for the want of \texttt{append\_nil} and once for the
+want of a theorem that says how three lists are joined, \texttt{append\_assoc}. Both go
+through at the first attempt. Then the proof that was stuck needs one more step:
+
+\begin{lstlisting}[style=prog]
+  | Cons(h, t) =>
+      compute,
+      rewrite reverse_append(reverse(t), Cons(h, Nil)),
+      rewrite reverse_reverse(t)
+  end
+\end{lstlisting}
+
+\begin{lstlisting}[style=vok]
+theorem append_nil: proved
+theorem append_assoc: proved
+theorem reverse_append: proved
+theorem reverse_reverse: proved
+\end{lstlisting}
+
+\noindent A helper theorem of this kind is called a \emph{lemma}\index{lemma}, and finding the
+right one is most of the work. It is also familiar work. A function that has grown awkward is
+split in two, and the half that comes out usually turns out to be the interesting one.
+
+\section{What it means for a sort to be right}
+
+Chapter~\ref{ch:measures} built a search tree and proved that it was ordered. It is a good thing to
+know, and it is not enough. A function that throws its argument away and returns \texttt{Nil} always
+returns something ordered. To say that a sort is \emph{right} takes two claims:
+
+\begin{lstlisting}[style=prog]
+theorem sort_sorted(xs : List(Int)) :
+    sorted(sort(xs)) = true
+
+theorem count_sort(x : Int, xs : List(Int)) :
+    count(x, sort(xs)) = count(x, xs)
+\end{lstlisting}
+
+\noindent The answer is in order; and every number occurs in the answer exactly as many times as in
+the argument. The function that returns \texttt{Nil} satisfies the first and fails the second, and
+the function that returns its argument does the opposite. Only a sort does both. Notice that
+\texttt{sorted} and \texttt{count} are ordinary Lark functions. The language of the claims
+is the language of the programs, and there is no second one to learn.
+
+Both are proved for insertion sort, and the lemma that carries the first is one with a condition:
+
+\begin{lstlisting}[style=prog]
+theorem insert_sorted(x : Int, xs : List(Int)) :
+    if sorted(xs) then sorted(insert(x, xs)) = true
+\end{lstlisting}
+
+\noindent Leave the condition out and the claim is false, since inserting into a list that was in
+disorder does not tidy it. The checker notices, and the proof stops at the case where the condition would
+have been used. Here \texttt{arith} earns its place as well: the proof goes through the ways in which
+\texttt{x} can compare with the first two elements, and in each the rest is a matter of a few
+inequalities.
+
+\section{Functions that never answer}
+
+One more condition is hidden in all this, and it is the kind that is easy to miss:
+
+\begin{lstlisting}[style=prog]
+fn grow(n : Int) : Int = 1 + grow(n)
+
+theorem zero_is_one(n : Int) : grow(n) - grow(n) = 1
+  by compute
+\end{lstlisting}
+
+\noindent Unfold the first \texttt{grow(n)} once, and leave the second. The two unknowns
+cancel, and what is left is \texttt{1 = 1}. But anything minus itself is zero, so zero is one,
+and we have a proof of everything again. Every step is one that is correct for a number. The trouble is
+that \texttt{grow(n)} is not a number. It never returns, and there is nothing there to
+subtract.\index{termination}
+
+So a theorem may only mention functions that are known to give an answer. The checker settles that
+by the rule it uses for induction: a function that calls itself must do so on a part of its
+argument. The rule is stricter than it needs to be. Many functions stop for a
+better reason than that, and quicksort is one of them; they are turned away with the ones that
+loop. It errs in the direction this book has preferred throughout.
+
+\begin{lstlisting}[style=vfail]
+theorem zero_is_one: not proved: line 124: theorem:
+    it uses a function that is not known to terminate,
+    or something else that a theorem cannot speak of
+\end{lstlisting}
+
+\noindent In Chapter~\ref{ch:measures} partial correctness was a boundary: the answer is right, if one
+comes. For the functions that a theorem speaks of, the \emph{if} is gone.
+
+\section{Twice, by two kernels}
+
+Who says that a theorem marked \texttt{proved} is true? The answer is the checker of the last
+interlude, and it is the reason that these theorems live there and not in the Python one. There is a
+proof in Lean that whatever it accepts holds:
+
+\begin{quote}
+\emph{If the theorems are accepted, then the program's functions become values for which every
+one of them is true.}
+\end{quote}
+
+\noindent There is a second answer, and it goes back to Chapter~\ref{ch:checker}. A claim is a
+type, and its proof is a program of that type. Lark's theorems can be written out in
+exactly that form and handed to \texttt{lcore}, the small kernel in C, which knows nothing of Lark and
+nothing of the checker that wrote them. The induction becomes the recursor of the list type. A
+\texttt{compute} becomes \texttt{refl}, since two sides that compute to the same thing \emph{are} the
+same to such a kernel. A \texttt{rewrite} becomes a transport along an equality. For
+\texttt{append\_nil} the claim comes out as
+
+\begin{lstlisting}[style=prog]
+Pi(xs : List_Int). Id List_Int (append xs Nil) xs
+\end{lstlisting}
+
+\noindent and the proof as a term that \texttt{lcore} checks from scratch.\index{lcore@\texttt{lcore}} If the translation got the
+proof wrong, the kernel would refuse it. What a reader has to compare by eye is the
+statement, which is one line long, and the functions.
+
+Not everything can go that way. \texttt{lcore} has no arithmetic beyond counting, so the theorems about
+sorting stay behind. Of the twelve theorems in the example file seven cross over,
+\texttt{reverse\_reverse} among them, and are accepted by two kernels that share no code and are not
+written in the same language.
+
+\section{Try it}
+
+The files are in \texttt{proof/}, beside the three trees. They need Lean, which the rest of the book
+does not.
+
+\begin{lstlisting}[style=vok]
+cd proof && lake build larkcheck
+.lake/build/bin/larkcheck lark-check/theorems.lark
+.lake/build/bin/larkcheck lark-check/false.lark
+.lake/build/bin/larkcheck --lcore lark-check/theorems.lark
+\end{lstlisting}
+
+\noindent In a file the theorems stand between \lstinline!(*|! and \lstinline!|*)!. To Lark that is a
+comment, so a file with theorems is still a Lark file, and runs as before. The first of the two files has
+the twelve theorems of this chapter and its neighbours. The second,
+\texttt{proof/lark-check/false.lark}, has eighteen that must \emph{not} be proved: false
+ones, circular ones, one with a case left out, and three that lean on a function without an
+answer. By now you know why there are more of those.
+
+A place to begin is to write \texttt{length}, and to prove that
+\texttt{length(append(xs, ys))} is \texttt{length(xs) + length(ys)}. You need one induction, and
+at the end of it \texttt{arith}. Then prove that \texttt{reverse} keeps the length. You will get stuck, and what
+the checker prints at that point is the lemma you are missing.
+
+\section{What it does not do}
+
+There is no search. Every step is written by a person, and a proof that lacks one is turned down even
+when the missing step is obvious. A theorem speaks of lists of integers, or of booleans, but not of lists of
+anything at all, since the types of its parameters may not contain a type variable. Functions that call each other in a ring
+are outside. The integers are, once more, the unbounded ones.
+
+And the proof in Lean is about the theorem as the checker's own small language has it.
+The reading of the file, and the translation from the Lark you wrote, are programs that have been
+tested and not proved. A theorem prover for a language of any size, Lean itself among them, has had many
+people and many years to remove limits like these. What we have is the same idea at a size where you
+can see all of it: a claim is a type, a proof is a program, induction is recursion,
+and a checker is a function that says no.
+
+\begin{takeaway}
+A refinement asks the machine to find the reason, and so it can only ask what a machine can decide.
+A theorem brings the reason with it, and can say anything that you are able to argue for. The machine's
+part is the same in both: it does not take your word for it.
+\end{takeaway}

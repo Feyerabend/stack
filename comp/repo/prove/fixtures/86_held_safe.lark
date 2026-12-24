@@ -1,0 +1,14 @@
+(* 86 — a call with too few arguments gives back a function that holds the ones it got.
+
+   A function is Copy, so what it holds must be.  An Int may be held.  The io may be given
+   on its own when the rest follows at once, since nothing else ever has the function. *)
+
+module HeldSafe
+
+fn add(a : Int, b : Int) : Int = a + b
+
+fn show_on(io : IO, n : Int) : IO = print(io, int_to_string(n))
+
+fn main(io : IO) : IO =
+  let g = add(1) in
+  show_on(io)(g(2) + g(3))

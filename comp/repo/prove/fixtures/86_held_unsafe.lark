@@ -1,0 +1,10 @@
+(* The mutant of 86_held_safe: the function that holds the io is called twice. *)
+
+module HeldUnsafe
+
+fn show_on(io : IO, n : Int) : IO = print(io, int_to_string(n))
+
+fn main(io : IO) : IO =
+  let g = show_on(io) in
+  let a = g(1) in
+  g(2)

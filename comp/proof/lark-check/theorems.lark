@@ -1,0 +1,176 @@
+module Theorems
+
+(* Functions, and theorems about them. The theorems are comments to Lark itself. *)
+
+fn append(xs : List(Int), ys : List(Int)) : List(Int) =
+  match xs with
+  | Nil => ys
+  | Cons(h, t) => Cons(h, append(t, ys))
+  end
+
+fn reverse(xs : List(Int)) : List(Int) =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => append(reverse(t), Cons(h, Nil))
+  end
+
+(*|
+theorem append_nil(xs : List(Int)) : append(xs, Nil) = xs
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, rewrite append_nil(t)
+  end
+
+theorem append_assoc(xs : List(Int), ys : List(Int), zs : List(Int)) :
+    append(append(xs, ys), zs) = append(xs, append(ys, zs))
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) => compute, rewrite append_assoc(t, ys, zs)
+  end
+
+theorem reverse_append(xs : List(Int), ys : List(Int)) :
+    reverse(append(xs, ys)) = append(reverse(ys), reverse(xs))
+  by induction xs with
+  | Nil => compute, rewrite append_nil(reverse(ys))
+  | Cons(h, t) =>
+      compute,
+      rewrite reverse_append(t, ys),
+      rewrite append_assoc(reverse(ys), reverse(t), Cons(h, Nil))
+  end
+
+theorem reverse_reverse(xs : List(Int)) : reverse(reverse(xs)) = xs
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) =>
+      compute,
+      rewrite reverse_append(reverse(t), Cons(h, Nil)),
+      rewrite reverse_reverse(t)
+  end
+|*)
+
+(* Insertion sort. *)
+
+fn insert(x : Int, xs : List(Int)) : List(Int) =
+  match xs with
+  | Nil => Cons(x, Nil)
+  | Cons(h, t) => if x <= h then Cons(x, Cons(h, t)) else Cons(h, insert(x, t))
+  end
+
+fn sort(xs : List(Int)) : List(Int) =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => insert(h, sort(t))
+  end
+
+fn sorted(xs : List(Int)) : Bool =
+  match xs with
+  | Nil => true
+  | Cons(a, t) =>
+      match t with
+      | Nil => true
+      | Cons(b, _) => if a <= b then sorted(t) else false
+      end
+  end
+
+fn count(x : Int, xs : List(Int)) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(h, t) => if x == h then 1 + count(x, t) else count(x, t)
+  end
+
+(*|
+theorem insert_sorted(x : Int, xs : List(Int)) :
+    if sorted(xs) then sorted(insert(x, xs)) = true
+  by induction xs with
+  | Nil => compute
+  | Cons(a, t) =>
+      cases x <= a with
+      | true => compute
+      | false =>
+          cases t with
+          | Nil => arith
+          | Cons(b, u) =>
+              cases a <= b with
+              | false => compute
+              | true =>
+                  cases x <= b with
+                  | true => arith
+                  | false => compute, rewrite insert_sorted(x, t)
+                  end
+              end
+          end
+      end
+  end
+
+theorem sort_sorted(xs : List(Int)) : sorted(sort(xs)) = true
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) =>
+      compute, rewrite insert_sorted(h, sort(t)), rewrite sort_sorted(t)
+  end
+
+theorem count_insert(x : Int, y : Int, xs : List(Int)) :
+    count(x, insert(y, xs)) = count(x, Cons(y, xs))
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) =>
+      cases y <= h with
+      | true => compute
+      | false =>
+          compute, rewrite count_insert(x, y, t),
+          cases x == h with
+          | true => cases x == y with | true => arith | false => compute end
+          | false => compute
+          end
+      end
+  end
+
+theorem count_sort(x : Int, xs : List(Int)) : count(x, sort(xs)) = count(x, xs)
+  by induction xs with
+  | Nil => compute
+  | Cons(h, t) =>
+      compute, rewrite count_insert(x, h, sort(t)), rewrite count_sort(x, t)
+  end
+|*)
+
+(* Trees, pairs, functions as arguments, and steps in the other direction. *)
+
+type Tree a = | Leaf | Node of Tree(a), a, Tree(a)
+
+fn mirror(t : Tree(a)) : Tree(a) =
+  match t with
+  | Leaf => Leaf
+  | Node(l, x, r) => Node(mirror(r), x, mirror(l))
+  end
+
+fn swap(p : (a, b)) : (b, a) = match p with | (x, y) => (y, x) end
+
+fn map(f : a -> b, xs : List(a)) : List(b) =
+  match xs with
+  | Nil => Nil
+  | Cons(h, t) => Cons(f(h), map(f, t))
+  end
+
+fn up(n : Int) : Int = n + 1
+fn down(n : Int) : Int = n - 1
+
+(*|
+theorem mirror_mirror(t : Tree(Int)) : mirror(mirror(t)) = t
+  by induction t with
+  | Leaf => compute
+  | Node(l, _, r) => compute, rewrite mirror_mirror(l), rewrite mirror_mirror(r)
+  end
+
+theorem swap_swap(p : (Int, Bool)) : swap(swap(p)) = p
+  by cases p with | (_, _) => compute end
+
+theorem down_up(xs : List(Int)) : map(down, map(up, xs)) = xs
+  by induction xs with
+  | Nil => compute
+  | Cons(_, t) => rewrite down_up(t), arith
+  end
+
+theorem append_back(xs : List(Int), ys : List(Int)) :
+    append(xs, append(Nil, ys)) = append(append(xs, Nil), ys)
+  by rewrite <- append_assoc(xs, Nil, ys)
+|*)

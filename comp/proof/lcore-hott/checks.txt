@@ -1,0 +1,14 @@
+-- One false theorem per line. run.sh requires the kernel to reject each of them.
+(uabeta lzero Bool Bool notE true : Id Bool (coe Bool Bool notPath true) true)
+(uabeta lzero Z Z succE (pos zero) : Id Z (coe Z Z succPath (pos zero)) (pos zero))
+(trloop : Π(z : Z). Id Z (tr S1 code base base loop z) (predZ z))
+(trloop (pos zero) : Id Z (encode base loop) (pos zero))
+(S1recloop (lsuc lzero) Type Z succPath : Id (Id Type Z Z) (apcode base loop) (refl Z))
+(refl loop : Id Omega loop (refl base))
+(refl (refl Bool) : Id (Id Type Bool Bool) notPath (refl Bool))
+(refl (refl base) : Id Omega (trans S1 base base base loop loop) (refl base))
+S1ind Dec loopZ (refl loopZ) base
+S1ind (\x. Id S1 x x : S1 → Type) (refl base) loop base
+(hom : Π(p : Omega). Π(q : Omega). Id Z (encode base (trans S1 base base base p q)) (addZ (encode base p) (encode base p)))
+((encode base, (\_. refl base, (encdec, decenc base))) : Qinv Omega Z)
+(ua lzero Type Type ((\x. x), ((\x. x), ((\x. refl x), (\x. refl x)))) : Id Type_1 Type Type)

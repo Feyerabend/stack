@@ -1,0 +1,14 @@
+(* The mutant of 85_dup_safe: `dup` gets the io, and two copies of it come back. *)
+
+module DupUnsafe
+
+fn dup(x : a) : (a, a) = (x, x)
+
+fn via(y) = dup(y)
+
+fn apply(f, x) = f(x)
+
+fn main(io : IO) : IO =
+  match apply(via, io) with
+  | (a, b) => let c = print(a, "one") in print(b, "two")
+  end

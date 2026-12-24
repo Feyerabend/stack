@@ -32,14 +32,16 @@ setting, an append that copies is not an append, and it is easy to write one
 without noticing.
 
 \emph{What can it promise?} More than a programmer starting the book would expect
-to be theirs to ask --- and in two kinds, at two different strengths. The first is
+to be theirs to ask --- and in three kinds, at three different prices. The first is
 type safety, promised absolutely: a well-typed program does not get stuck, and that
 is proved about the language once and for all, in a proof a small machine checks.
 It holds for every program, not one at a time. The second is named properties of a
 program's behaviour, checked one program at a time: no division by zero, no index
 out of range, an order read back out of a search tree. A decision procedure
 discharges these mechanically, asking nothing of the programmer but the property
-itself.
+itself. The third is theorems about what a function does: that reversing a list twice gives
+it back, that a sort returns the same elements in order. There the programmer supplies
+the reason as well, and the machine checks it.
 
 What it promises, it promises inside boundaries stated in plain sight rather than
 papered over:
@@ -48,11 +50,13 @@ papered over:
   \item The integers it reasons about are the mathematical ones, not the
         thirty-two-bit integers of the machine.
   \item It proves \emph{partial} correctness --- that the answer a program returns
-        is right, not that it returns one.
+        is right, not that it returns one. Only the functions that a theorem speaks of are
+        known to answer.
   \item There is a seam at equality it does not fully close.
   \item The verifier that discharges all of this is itself trusted code. A second
-        checker, for a part of the language, has been proved correct; the one that
-        does the work in this book has not.
+        checker, for a part of the language, has been proved correct, and it is the one
+        that checks the theorems; the one that does the rest of the work in this book has
+        not.
 \end{itemize}
 
 \noindent That last edge is where the work goes next, and it has begun: widening

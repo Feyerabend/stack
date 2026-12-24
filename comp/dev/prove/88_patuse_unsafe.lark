@@ -1,0 +1,15 @@
+(* The mutant of 88_patuse_safe: what was in the box is used twice. *)
+
+module PatUseUnsafe
+
+type Box = | Box of IO
+
+fn open(b : Box) : (IO, IO) =
+  match b with
+  | Box(io) => (io, io)
+  end
+
+fn main(io : IO) : IO =
+  match open(Box(io)) with
+  | (a, b) => let c = print(a, "one") in print(b, "two")
+  end

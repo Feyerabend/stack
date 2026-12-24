@@ -211,24 +211,24 @@ list of shapes that have been tried, because the theorem does not go by shapes.
  & \multicolumn{3}{c}{\textbf{the checker of this book}} \\
 \textbf{the proved checker} & accepts & cannot prove & finds an error \\
 \hline
-accepts & 94 & 0 & 6 \\
-rejects & 15 & 58 & 33 \\
-does not cover the whole file & 39 & 14 & 29 \\
+accepts & 96 & 0 & 11 \\
+rejects & 16 & 58 & 34 \\
+does not cover the whole file & 40 & 14 & 29 \\
 cannot read the file & 0 & 0 & 4 \\
 \end{tabular}
-\caption*{Two checkers on 292 Lark programs.}
+\caption*{Two checkers on 302 Lark programs.}
 \end{table}
 
 It covers a part of Lark: functions, \texttt{let} and \texttt{if}, recursion, pairs, recursive
 data with \texttt{match}, integer arithmetic, refined fields, measures. That is enough to run the two checkers
 side by side on every Lark program we have, and the table shows how they compare. The number to
 look at first is the zero in the top row. There is no program that the proved checker
-accepts and ours is unable to prove. The six beside it break rules that the proved one does
+accepts and ours is unable to prove. The eleven beside it break rules that the proved one does
 not look at, such as using an affine value twice.
 
-The number to look at second is the fifteen. Those are programs that our checker proves and
+The number to look at second is the sixteen. Those are programs that our checker proves and
 the proved one turns down, and they are not mistakes on either side. The proved checker is the
-\emph{weaker} of the two. One of the fifteen is the safe twin of the program above, the one
+\emph{weaker} of the two. One of the sixteen is the safe twin of the program above, the one
 that calls a lambda twice and divides by something that really is not zero. The proved checker
 rejects it for the same reason that it was never fooled by the mutant: what a local
 function computes along the way, it does not remember at all. It cannot confuse two values
@@ -263,8 +263,8 @@ are written down by hand and believed. The integers are the unbounded ones, not 
 program may still run for ever. Nothing ties any of it to the C that the compiler emits. And
 under it all is Lean, whose kernel is also a program that somebody wrote.
 
-The proved checker is also not in your hands in the way the rest of this book is. It lives in a
-repository of its own, outside the three trees, and it needs Lean to run. The attacks on the kernel you can repeat. Build
+The proved checker stands beside the three trees, in \texttt{proof/}, and is the one part of the
+code that asks you to install something: it needs Lean. The attacks on the kernel need only a C compiler. Build
 \texttt{lcore} in \lstinline!prove/lcore/core/!, type in the one-line proof from the first hole or the
 declaration from the third (the kernel wants the real symbols for \texttt{Pi} and the arrows), and
 watch it refuse them.

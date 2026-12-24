@@ -14,6 +14,10 @@ type Dot = | Dot
 
 type Box a = | Box of a
 
+impl Copy for Dot = {}
+
+impl Copy for Box = {}
+
 fn twice[Count a](x : a) : Int = count(x) + count(x)
 
 fn share(n : {v : Int | v > 0}) : Int = 100 / n
