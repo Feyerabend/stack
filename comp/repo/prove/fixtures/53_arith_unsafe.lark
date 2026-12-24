@@ -1,0 +1,16 @@
+(* 53 — the mutant.  `gap` is given two strings.
+
+   Strings can be added but not subtracted, so the program would stop at `-`, although the
+   division is in order.  The fault is not in `gap`, but where it is used. *)
+
+module ArithUnsafe
+
+fn gap(a : t, b : t) : t = a - b
+
+fn share(a : Int, b : Int) : Int = if a < b then 100 / (b - a) else 0
+
+fn cut(s : String) : String = gap(s, "b")
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(share(1, 5))) in
+  print(io, cut("ab"))

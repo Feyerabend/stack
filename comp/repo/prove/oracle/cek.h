@@ -85,7 +85,8 @@ typedef enum {
 } ExprKind;
 
 struct LkExpr {
-    ExprKind kind;
+    ExprKind    kind;
+    const char* con_type;                          /* EXPR_CON: the type it is of */
     union {
         LkLit             lit;
 
@@ -259,14 +260,18 @@ struct LkTuple {
     LkVal elems[];   /* n elements inline */
 };
 
+/* Two types may have a constructor of the same name, one of them built in, so the
+ * value says which type it is of. */
 struct LkCon {
     const char* tag;
+    const char* type_name;
     int         n;
     LkVal       fields[];   /* n fields inline */
 };
 
 struct LkPartCon {
     const char* tag;
+    const char* type_name;
     int         arity;
     int         n;
     LkVal       args[];   /* n args applied so far */

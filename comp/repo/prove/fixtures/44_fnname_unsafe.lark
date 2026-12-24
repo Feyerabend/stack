@@ -1,0 +1,25 @@
+(* 44 — the mutant.  A function `m` that gives an Int, and a method `m` that gives NaN.
+
+   The type of `m(d)` would come from the function and the code from the impl.  A proof
+   that `else` is never reached would be about the function, which never runs. *)
+
+module FnNameUnsafe
+
+trait Ratio a = {
+  fn m : a -> Float
+}
+
+type Dot = | Dot
+
+fn m(d : Dot) : Int = 1
+
+impl Ratio for Dot = {
+  fn m(d) = 0.0 / 0.0
+}
+
+fn self(d : Dot) : Int =
+  let n = m(d) in
+  if n == n then 1 else 100 / 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(self(Dot)))

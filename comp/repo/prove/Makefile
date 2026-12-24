@@ -29,7 +29,7 @@ help:
 	@echo "get any input wrong."
 	@echo
 	@echo "  The refinement checker (Python only, no build):"
-	@echo "  prove     check all 75 fixtures against their pinned verdicts"
+	@echo "  prove     check all 167 fixtures against their pinned verdicts"
 	@echo "  adversary generate adversarial programs and try to fool the checker"
 	@echo "  solver    fuzz the from-scratch solver against brute force"
 	@echo

@@ -40,9 +40,16 @@ reference implementation the other strands call the oracle). Refinements **erase
 a program that checks is an ordinary Lark program, and running it never mentions
 them again. Chapters 16 and 18 read this code.
 
+A program is checked together with every module it imports: a caller owes what an
+imported function demands, and the imported bodies are checked too. Two modules may
+each have a function of the same name, and each uses its own. If they share the name of
+a type, a constructor, a trait or a measure, the program is refused. The name of a
+builtin type, such as `Result`, may only be declared as the very same type, and a
+constructor such as `Ok` in another type takes as many fields as the builtin one.
+
 ### `fixtures/` — the corpus, in safe/unsafe pairs
 
-Seventy-five programs, most in pairs: a **safe** program that should check, and a
+167 programs, most in pairs: a **safe** program that should check, and a
 **mutant** of it carrying one real bug that must *not*. A verifier is only as good
 as the programs it rejects, so both halves matter, and the expected verdict of
 every file is pinned in the harness as a count — how many obligations were
@@ -98,7 +105,7 @@ proved, and what it is like to have a machine reject your first three attempts.
 make            # the targets, with what each one shows
 
 # the refinement checker (Python only, no build)
-make prove      # check all 75 fixtures against their pinned verdicts
+make prove      # check all 167 fixtures against their pinned verdicts
 make adversary  # generate adversarial programs and try to fool the checker
 make solver     # fuzz the from-scratch solver against brute force
 

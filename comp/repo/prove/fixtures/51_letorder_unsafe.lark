@@ -1,0 +1,24 @@
+(* 51 — the mutant.  `early` stands above the impl it needs.
+
+   It does not name `parts` itself.  It calls `share`, which may stand above the impl, but
+   may not be called there.  The division is in order, and still the program would stop
+   before it got to `main`. *)
+
+module LetOrderUnsafe
+
+trait Parts a = {
+  fn parts : a -> {v : Int | v > 0}
+}
+
+type Dot = | Dot
+
+fn share(d : Dot) : Int = let p = parts(d) in 100 / p
+
+let early : Int = share(Dot)
+
+impl Parts for Dot = {
+  fn parts(d) = 4
+}
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(early))

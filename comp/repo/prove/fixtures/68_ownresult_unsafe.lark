@@ -1,0 +1,16 @@
+(* 68 (unsafe) — A BUILTIN CONSTRUCTOR DECLARED AS SOMETHING ELSE.
+
+   `reading.lark` uses the builtin `Ok`, which takes one thing.  This one takes two, and
+   the machine has room for one `Ok` only. *)
+
+module OwnresultUnsafe
+
+import Reading exposing (amount)
+
+type Reply = | Ok of Int, Int | Bad
+
+fn main(io : IO) : IO =
+  print(io, match Ok(amount("12", 20), 1) with
+            | Ok(n, _) => int_to_string(n)
+            | Bad      => "bad"
+            end)

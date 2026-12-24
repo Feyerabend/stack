@@ -1,0 +1,16 @@
+(* 50 — the mutant.  The box holds a Float.
+
+   A NaN differs from itself wherever it sits, so the box around it does too, and `p == p`
+   takes the `else` and divides by zero. *)
+
+module DataEqUnsafe
+
+type Point = | At of Float, Int
+
+impl Copy for Point = {}
+
+fn same(p : Point) : Int =
+  if p == p then 1 else 100 / 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(same(At(0.0 / 0.0, 1))))

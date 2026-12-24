@@ -387,18 +387,12 @@ EXPECT: dict[str, tuple] = {
     # proofs #2/#7) would admit a `true` where the source said `v == x * x * x`.
     "26_ifpred_drop.lark":        ("error", "not a predicate in the decidable fragment: if"),
 
-    # a later version, Part A — the min/max-speaking adversary's first catch, and a
-    # ROBUSTNESS row, not a soundness one.  `min`/`max`'s result axiom (step 1) is
-    # instantiated at every application an obligation mentions; a term-level `if` argument
-    # is untranslatable (step 2), so it is skolemised at sort OTHER, and the axiom read
-    # `min($k1, $k2) <= $k1` — an order comparison on a non-integer term — which the solver
-    # RAISED on.  A legal, at-run-time-safe program became `comparison on non-integer
-    # terms`, i.e. no verdict, the one grade `torture` calls a failure.  `result_axioms`
-    # now takes the sort context and DROPS any instantiation whose order-comparisons are
-    # not both integers (`_instantiate`'s rule, one table over): `min`'s result stays
-    # opaque and the division goes honestly UNPROVED.  It RUNS (min(5, 5) is 5 → 20) — too
-    # weak, which is allowed; raising is not.  Before the fix this row was ("error", ...).
-    "28_minmax_untranslatable.lark": ("unproved", 1, 1),
+    # `min` of two term-level `if`s, the min/max-speaking adversary's first catch.  An `if`
+    # has no term, so each argument is a skolem, and what the branches said of it is what
+    # proves the divisor non-zero.  It is also a ROBUSTNESS row: `result_axioms` drops an
+    # instantiation whose order-comparisons are not both integers (`_instantiate`'s rule,
+    # one table over), because the solver RAISES on one, and a raise is no verdict.
+    "28_minmax_untranslatable.lark": ("proved", 1),
 
     # THE FLOAT INTERLUDE — 29–32.  Not a new rung: a demonstration that the ONE fact
     # a later version established (no term is ever built at sort FLOAT) is realised through
@@ -430,24 +424,20 @@ EXPECT: dict[str, tuple] = {
     "31_substitutivity_unsafe.lark": ("unproved", 1, 2),
 
     # THE EQUALITY SEAM — 33, the answer to "what other types need thinking?" (String,
-    # functions), and the MIRROR of the Float interlude.  These are the suite's only
-    # rows that are `proved` and yet deliberately absent from RUNS, because they do not
-    # run: `==` is polymorphic in HM (`forall a. a -> a -> Bool`, infer.py), reflexive in
-    # the logic (String/closure are OTHER, congruence makes `s == s` valid, so the guarded
-    # division is proved vacuously), but implemented ONLY for Int/Float at run time (cek.py
-    # `binop` raises `cannot apply '=='` on a String or a closure).  So the checker proves
-    # the division by believing `s == s`, and the machine RAISES on `s == s` before any
-    # branch — no ZeroDivisionError (the narrow promise holds), but `proved` in a strictly
-    # weaker sense, and that gap is the seam.  It is the opposite polarity of Float: Float's
-    # `==` EXISTS and lies (a false proof, so Floats are made unspeakable); String's and a
-    # function's `==` do NOT exist, and the logic believes in them anyway.  The seam is
-    # documented as a boundary in the refinement notes (beside Z-vs-32-bit and partial correctness), not
-    # closed — it is shared with 07 (a language property, not a fork regression), and it
-    # preempts rather than produces a false proof.  The control (33_eqseam_control) is the
-    # positive space: a String reasoned about soundly through `string_length`, proved AND
-    # run → 33, so the seam reads as "one operator, `==`" and not "Strings are second-class".
+    # functions), and the MIRROR of the Float interlude.  `==` is polymorphic in HM
+    # (`forall a. a -> a -> Bool`, infer.py) and reflexive in the logic (String/closure are
+    # OTHER, congruence makes `s == s` valid, so the guarded division is proved vacuously).
+    # The machine agrees on a String.  On a function it has no answer, since equality of
+    # functions is undecidable, and cek.py's `binop` raises `cannot apply '=='`.  So
+    # 33_eqseam_fun is the suite's only row that is `proved` and yet deliberately absent
+    # from RUNS: the machine RAISES before any branch — no ZeroDivisionError (the narrow
+    # promise holds), but `proved` in a strictly weaker sense, and that gap is the seam.  It
+    # is the opposite polarity of Float: Float's `==` EXISTS and lies (a false proof, so
+    # Floats are made unspeakable); a function's `==` does NOT exist, and the logic believes
+    # in it anyway.  The control (33_eqseam_control) reasons about a String soundly through
+    # `string_length`, proved AND run → 33.
     "33_eqseam_control.lark": ("proved", 2),
-    "33_eqseam_string.lark":  ("proved", 2),   # NOT in RUNS — raises `cannot apply '=='`
+    "33_eqseam_string.lark":  ("proved", 2),
     "33_eqseam_fun.lark":     ("proved", 2),   # NOT in RUNS — raises `cannot apply '=='`
 
     # The negatives.  A measure's arms become AXIOMS, so every one of these is a
@@ -528,6 +518,169 @@ EXPECT: dict[str, tuple] = {
     # facts convict the swap is the rung.
     "36_bstdestruct_safe.lark":      ("proved", 6),
     "36_bstdestruct_unsafe.lark":    ("unproved", 1, 4),
+
+    # A CALL MAY SUPPLY ITS ARGUMENTS A FEW AT A TIME.  Lark functions are curried, so a
+    # partial application is a function that still demands what the remaining parameters
+    # demand.  The mutant breaks the contract once per route: a call of a call, a `let`,
+    # a function argument, and a caller's variable named like a later parameter.
+    "37_partial_safe.lark":          ("proved", 7),
+    "37_partial_unsafe.lark":        ("unproved", 4, 6),
+
+    # One name, two variables: a `let`, a pattern or a parameter that reuses a name in
+    # scope makes a new variable, and what was known about the old one stays with it.
+    # In the mutant every function is provable for a checker that confuses the two.
+    "38_shadow_safe.lark":           ("proved", 8),
+    "38_shadow_unsafe.lark":         ("unproved", 7, 8),
+
+    # A function that was picked, or handed on.  What it asks for follows it through an
+    # `if` or a `match`; where nothing can follow it, it may ask for nothing.
+    "39_chosen_safe.lark":           ("proved", 8),
+    "39_chosen_unsafe.lark":         ("unproved", 6, 7),
+
+    # What an impl asks for is held against what its trait lets a caller give.
+    "40_impl_safe.lark":             ("proved", 8),
+    "40_impl_unsafe.lark":           ("unproved", 2, 5),
+
+    # `==` is equality only where HM can rule a Float out.
+    "41_polyfloat_safe.lark":        ("proved", 6),
+    "41_polyfloat_unsafe.lark":      ("unproved", 3, 3),
+
+    # HM checks an impl's methods at the types its trait gives them.
+    "42_implsig_safe.lark":          ("proved", 1),
+    "42_implsig_unsafe.lark":        ("rejected", "cannot unify Float with Int"),
+    # A method's name belongs to one trait: a call has nothing else to go by.
+    "43_onename_safe.lark":          ("proved", 1),
+    "43_onename_unsafe.lark":        ("rejected", "method m already belongs to trait Ratio"),
+    # Nor may a function have it.  A local variable may: it hides the method.
+    "44_fnname_safe.lark":           ("proved", 1),
+    "44_fnname_unsafe.lark":         ("rejected", "in fn m: the name already belongs to a method of trait Ratio"),
+    # Strings compare at run time.  `==` is the logic's equality, `<` is not its order.
+    "45_streq_safe.lark":            ("proved", 1),
+    "45_streq_unsafe.lark":          ("unproved", 1, 1),
+    # The order of the declarations is no part of a proof, nor of a run.
+    "46_order_safe.lark":            ("proved", 3),
+    "46_order_unsafe.lark":          ("unproved", 1, 3),
+    # A polymorphic name used before anything else in the file: no type variable is taken twice.
+    "47_firstuse_safe.lark":         ("proved", 2),
+    "47_firstuse_unsafe.lark":       ("unproved", 1, 2),
+    # A method is used only where there is an impl to run, also by way of another function.
+    "48_noimpl_safe.lark":           ("proved", 2),
+    "48_noimpl_unsafe.lark":         ("rejected", "in fn use: no impl of Count for Bar"),
+    # Every tuple goes to the same impl at run time, so what is in it is checked before.
+    "49_tupleimpl_safe.lark":        ("proved", 1),
+    "49_tupleimpl_unsafe.lark":      ("rejected", "no impl of First for (Float, Float)"),
+    # Data is compared all the way down, and a NaN inside makes the whole differ from itself.
+    "50_dataeq_safe.lark":           ("proved", 4),
+    "50_dataeq_unsafe.lark":         ("unproved", 1, 1),
+    # The value of a top-level let is worked out before the rest of the file is read.
+    "51_letorder_safe.lark":         ("proved", 4),
+    "51_letorder_unsafe.lark":       ("rejected", "in let early: its value needs parts for Dot"),
+    # The machine orders numbers and strings only, whatever a polymorphic function is given.
+    "52_ordering_safe.lark":         ("proved", 1),
+    "52_ordering_unsafe.lark":       ("rejected", "in fn pick: < is not defined on Bool"),
+    # It computes with numbers only, except that `+` also joins strings.
+    "53_arith_safe.lark":            ("proved", 1),
+    "53_arith_unsafe.lark":          ("rejected", "in fn cut: - is not defined on String"),
+
+    # A method used on another type inside an impl: the argument chooses the impl there
+    # too, and it has to have one.
+    "54_inside_safe.lark":           ("proved", 0),
+    "54_inside_unsafe.lark":         ("rejected", "fn show: no Show instance for Point"),
+
+    # A trait with a parameter for the result: a call has the type of the impl it gets.
+    "55_gives_safe.lark":            ("proved", 0),
+    "55_gives_unsafe.lark":          ("rejected", "read_off for Dial is Dial -> Int, "
+                                                  "not Dial -> String"),
+
+    # A method without any impl has no name in the machine.
+    "56_nobody_safe.lark":           ("proved", 0),
+    "56_nobody_unsafe.lark":         ("rejected", "in fn main: it needs rank, a method "
+                                                  "that has no impl"),
+    "57_nobodylet_unsafe.lark":      ("rejected", "in let order: it needs rank, a method "
+                                                  "that has no impl"),
+
+    # show as a value: the type it is used at has to have a Show there too.
+    "58_showvalue_safe.lark":        ("proved", 0),
+    "58_showvalue_unsafe.lark":      ("rejected", "in fn main: no Show instance for Coin"),
+
+    # A parameter or a let named show hides the machine's, where it is in scope.
+    "59_ownshow_safe.lark":          ("proved", 0),
+    "59_ownshow_unsafe.lark":        ("rejected", "no Show instance for Coin"),
+
+    # One impl of a method for each type, as far as the machine can tell types apart.
+    "60_twoimpl_safe.lark":          ("proved", 0),
+    "60_twoimpl_unsafe.lark":        ("rejected", "method size already has an impl for Box"),
+    "61_twotuples_unsafe.lark":      ("rejected", "method size already has an impl for a tuple"),
+    # Contracts across an import.  The imported modules are here in their own right too.
+    "stock.lark":                    ("proved", 7),
+    "careless.lark":                 ("unproved", 1, 8),
+    "62_import_safe.lark":           ("proved", 11),
+    "62_import_unsafe.lark":         ("unproved", 4, 11),
+    "63_within_unsafe.lark":         ("unproved", 1, 8),
+    "64_samename_unsafe.lark":       ("unproved", 1, 8),
+    "65_ownname_safe.lark":          ("proved", 11),
+    # A type has no other name when it runs, so two of them may not share one.
+    "66_sametype_unsafe.lark":       ("rejected", "type Stock is declared in both module Stock"),
+    "67_samecon_unsafe.lark":        ("rejected", "constructor Empty is declared in both "
+                                                  "module Stock"),
+    # A builtin may be declared again, but only as it is.
+    "reading.lark":                  ("proved", 5),
+    "68_ownresult_safe.lark":        ("proved", 7),
+    "68_ownresult_unsafe.lark":      ("rejected", "constructor Ok of module OwnresultUnsafe is "
+                                                  "not the builtin one"),
+    # An impl for a type may leave out the type's arguments.
+    "69_bareimpl_safe.lark":         ("proved", 2),
+    "69_bareimpl_unsafe.lark":       ("rejected", "but it is only List(String) -> String"),
+    # Nor may one be something else under the name of a builtin.
+    "70_ownbuiltin_safe.lark":       ("proved", 2),
+    "70_ownbuiltin_unsafe.lark":     ("rejected", "type Result of module OwnbuiltinUnsafe is "
+                                                  "not the builtin one"),
+    # A number matched out of a List or a Result is an Int, and a test on it counts.
+    "71_element_safe.lark":          ("proved", 10),
+    "71_element_unsafe.lark":        ("unproved", 1, 10),
+    # A measure for a list of anything holds at a list of Int, and one that does not look
+    # at the elements at a list of Float.
+    "72_anyelem_safe.lark":          ("proved", 11),
+    "72_anyelem_unsafe.lark":        ("unproved", 2, 11),
+    # What a function promises holds where the call is an operand too.
+    "73_callsum_safe.lark":          ("proved", 8),
+    "73_callsum_unsafe.lark":        ("unproved", 2, 8),
+    # And it is a promise about the operand: `-f(x)` is not `>= 0` because `f(x)` is.
+    "74_negate_safe.lark":           ("proved", 3),
+    "74_negate_unsafe.lark":         ("unproved", 1, 3),
+    # And where the call is an argument, also of a call given one argument at a time.
+    "75_callarg_safe.lark":          ("proved", 10),
+    "75_callarg_unsafe.lark":        ("unproved", 3, 10),
+    # And where the value is put in a constructor and taken out by a pattern.
+    "76_confield_safe.lark":         ("proved", 7),
+    "76_confield_unsafe.lark":       ("unproved", 5, 8),
+    # A pattern with a constructor nobody declared is an arm that is never chosen.
+    "77_patcon_safe.lark":           ("proved", 5),
+    "77_patcon_unsafe.lark":         ("rejected", "unbound constructor in a pattern: 'Ambre'"),
+    # And so is one that gives a constructor another number of fields than it has.
+    "78_patfield_safe.lark":         ("proved", 4),
+    "78_patfield_unsafe.lark":       ("rejected", "wrong number of fields in a pattern: On has 2, not 1"),
+    # What a call promises counts when the call is compared, and says no more there.
+    "79_compared_safe.lark":         ("proved", 8),
+    "79_compared_unsafe.lark":       ("unproved", 2, 8),
+
+    # A call's value is still that call when it comes out of an `if` or a `let`.
+    "80_carried_safe.lark":          ("proved", 10),
+    "80_carried_unsafe.lark":        ("unproved", 7, 10),
+
+    # A value no contract speaks of still has the type infer.py gave it.
+    "81_typed_safe.lark":            ("proved", 10),
+    "81_typed_unsafe.lark":          ("unproved", 7, 10),
+    # A type must declare the type variables of its constructors, or it forgets what is in them.
+    "82_undeclared_safe.lark":       ("proved", 1),
+    "82_undeclared_unsafe.lark":     ("rejected", "constructor Tag has a type variable that "
+                                                  "type Tag does not declare: 'b'"),
+    # Whether a value of any type can be shown is settled where the function is used.
+    "83_showany_safe.lark":          ("proved", 2),
+    "83_showany_unsafe.lark":        ("rejected", "in fn main: no Show instance for Coin"),
+    # What a local function computes on the way belongs to one call, not to all of them.
+    "84_twocalls_safe.lark":         ("proved", 9),
+    "84_twocalls_unsafe.lark":       ("unproved", 7, 8),
 }
 
 # Checked *and run*: proved (or honestly unproved), then executed on the CEK machine.
@@ -555,9 +708,52 @@ RUNS = {
     "29_floatfield_safe.lark":       "25\n",
     "31_substitutivity_safe.lark":   "25\n",
     "33_eqseam_control.lark":        "33\n",
+    "33_eqseam_string.lark":         "0\n",
     "34_nestedmeasure_safe.lark":    "50\n33\n",
     "35_bst_safe.lark":              "3\n",
     "36_bstdestruct_safe.lark":      "3\n1\n",
+    "37_partial_safe.lark":          "4\n3\n3\n100\n3\n",
+    "38_shadow_safe.lark":           "20\n3\n7\n2\n20\n2\n",
+    "39_chosen_safe.lark":           "25\n1\n4\n10\n5\n6\n8\n",
+    "40_impl_safe.lark":             "20\n40\n60\n",
+    "41_polyfloat_safe.lark":        "7\n3\n20\n40\n",
+    "42_implsig_safe.lark":          "4\n1\n7\nkept\ndot\n",
+    "43_onename_safe.lark":          "4\n0.5\n",
+    "44_fnname_safe.lark":           "4\n5\n",
+    "45_streq_safe.lark":            "1\n0\n1\n2\n3\ndiffer\nle\nge\n",
+    "46_order_safe.lark":            "25\ndot\n3\n",
+    "47_firstuse_safe.lark":         "3\n25\n",
+    "48_noimpl_safe.lark":           "10\n5\n",
+    "49_tupleimpl_safe.lark":        "4\n7\n",
+    "50_dataeq_safe.lark":           "3\n1\n0\n4\n0\nno\nyes\nyes\nno\nyes\nyes\n",
+    "51_letorder_safe.lark":         "37\n2\n5\n",
+    "52_ordering_safe.lark":         "yes\nno\nyes\nyes\nfalls\n25\n",
+    "53_arith_safe.lark":            "8\nabab\n3\n-7\n-2\n25\n",
+    "54_inside_safe.lark":           "<1,2>-<3,4>\n<5,6><7,8>.\n1214\n",
+    "55_gives_safe.lark":            "no 4\nno 5\n7\n",
+    "56_nobody_safe.lark":           "7\n",
+    "58_showvalue_safe.lark":        "5kr 7 seven\n1.5 true 2kr\n",
+    "59_ownshow_safe.lark":          "[5kr]\n7\n2kr\n",
+    "60_twoimpl_safe.lark":          "3\n3\n103\n8\n18\n",
+    "62_import_safe.lark":           "3\n12\n7\n3\n",
+    "65_ownname_safe.lark":          "12\n",
+    "68_ownresult_safe.lark":        "12\n",
+    "69_bareimpl_safe.lark":         "9\n",
+    "70_ownbuiltin_safe.lark":       "3\n",
+    "71_element_safe.lark":          "2\n3\n4\n",
+    "72_anyelem_safe.lark":          "2\n1\n3\n11\n",
+    "73_callsum_safe.lark":          "3\n12\n6\n11\n",
+    "74_negate_safe.lark":           "-3\n3\n",
+    "75_callarg_safe.lark":          "3\n6\n4\n6\n",
+    "76_confield_safe.lark":         "3\n3\n6\n4\n3\n",
+    "77_patcon_safe.lark":           "4\n5\n",
+    "78_patfield_safe.lark":         "2\n7\n",
+    "79_compared_safe.lark":         "1\n2\n3\n2\n2\n",
+    "80_carried_safe.lark":          "3\n1\n1\n2\n3\n4\n4\n",
+    "81_typed_safe.lark":            "12\n12\n12\n12\n12\n2\n12\n",
+    "82_undeclared_safe.lark":       "3\nnot the same\n",
+    "83_showany_safe.lark":          "<5kr><[[1.5]]>\n<true><seven>\n<25>\n",
+    "84_twocalls_safe.lark":         "5\n2\n15\n15\n15\n",
 }
 
 

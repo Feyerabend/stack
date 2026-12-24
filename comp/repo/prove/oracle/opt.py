@@ -112,13 +112,12 @@ def _next_site() -> int:
 # `Const.value` is one of int / float / bool / str / None (unit). Python's `bool`
 # is a subclass of `int`, so an INT test must exclude bools explicitly.
 
-_MASK32 = 0xFFFF_FFFF
-
-def _wrap32(n: int) -> int:
-    """Signed 32-bit truncation — the value RV32's ADD/SUB/MUL leave in a register
-    (`& 0xFFFFFFFF`) once it is printed via `signed()`. Folding to this exact value
-    makes the subsequent `li` load bit-identical register contents."""
-    return ((n + 0x8000_0000) & _MASK32) - 0x8000_0000
+def _wrap(n: int, word: int) -> int:
+    """Signed truncation to `word` bits — the value the target's add/sub/mul leave.
+    That is 32 for RV32, where folding to this exact value makes the subsequent `li`
+    load bit-identical register contents, and 64 for the C of emit_tac_c.py."""
+    half = 1 << (word - 1)
+    return ((n + half) & ((1 << word) - 1)) - half
 
 def _is_int_const(v: Val) -> bool:
     return isinstance(v, Const) and isinstance(v.value, int) and not isinstance(v.value, bool)
@@ -132,46 +131,47 @@ def _is_bool_const(v: Val) -> bool:
 # Replace an IBinOp / IUnary whose operands are all constant with an IAssign of
 # the computed constant. Restricted to INT and BOOL constants:
 #
-#   • Int +,-,* are folded under `_wrap32` (RV32 is 32-bit; Python ints are not).
+#   • Int +,-,* are folded under `_wrap`, at the target's word size (Python ints
+#     have none).
 #   • Int comparisons (==,!=,<,<=,>,>=) fold to a bool Const, comparing the
 #     signed-wrapped operands to match the backend (`slt` is signed; `==`/`!=`
 #     are `sub` then `seqz`/`snez`).
 #   • `/` and `%` are NEVER folded: on ÷0 RV32 DIV/REM return sentinels
 #     (-1 / dividend) where the CEK raises — divergent.
-#   • Bool `&&`/`||` and unary `not` fold; unary int `-` folds under `_wrap32`.
+#   • Bool `&&`/`||` and unary `not` fold; unary int `-` folds under `_wrap`.
 #   • FLOAT constants are never folded — float arith/cmp are ICall on this
 #     backend, but `==`/`!=` on floats stay IBinOp, so gating on INT consts is
 #     what keeps float `==` (and NaN) off this path (float folding deferred).
 
-def const_fold(tac: TAC) -> TAC:
+def const_fold(tac: TAC, word: int = 32) -> TAC:
     for fn in tac.functions:
-        fn.body = [_fold_instr(i) for i in fn.body]
+        fn.body = [_fold_instr(i, word) for i in fn.body]
     return tac
 
-def _fold_instr(instr: Instr) -> Instr:
+def _fold_instr(instr: Instr, word: int) -> Instr:
     match instr:
         case IBinOp(dst=d, op=op, l=l, r=r):
-            v = _fold_binop(op, l, r)
+            v = _fold_binop(op, l, r, word)
             return IAssign(d, v) if v is not None else instr
         case IUnary(dst=d, op=op, src=s):
-            v = _fold_unary(op, s)
+            v = _fold_unary(op, s, word)
             return IAssign(d, v) if v is not None else instr
         case _:
             return instr
 
-def _fold_binop(op: str, l: Val, r: Val) -> Const | None:
+def _fold_binop(op: str, l: Val, r: Val, word: int) -> Const | None:
     if _is_int_const(l) and _is_int_const(r):
-        a, b = l.value, r.value
+        a, b = _wrap(l.value, word), _wrap(r.value, word)
         match op:
-            case "+":  return Const(_wrap32(a + b))
-            case "-":  return Const(_wrap32(a - b))
-            case "*":  return Const(_wrap32(a * b))
-            case "==": return Const(_wrap32(a) == _wrap32(b))
-            case "!=": return Const(_wrap32(a) != _wrap32(b))
-            case "<":  return Const(_wrap32(a) <  _wrap32(b))
-            case "<=": return Const(_wrap32(a) <= _wrap32(b))
-            case ">":  return Const(_wrap32(a) >  _wrap32(b))
-            case ">=": return Const(_wrap32(a) >= _wrap32(b))
+            case "+":  return Const(_wrap(a + b, word))
+            case "-":  return Const(_wrap(a - b, word))
+            case "*":  return Const(_wrap(a * b, word))
+            case "==": return Const(a == b)
+            case "!=": return Const(a != b)
+            case "<":  return Const(a < b)
+            case "<=": return Const(a <= b)
+            case ">":  return Const(a > b)
+            case ">=": return Const(a >= b)
             # "/" and "%" deliberately absent — ÷0 diverges from the CEK.
         return None
     if _is_bool_const(l) and _is_bool_const(r):
@@ -182,9 +182,9 @@ def _fold_binop(op: str, l: Val, r: Val) -> Const | None:
         return None
     return None
 
-def _fold_unary(op: str, s: Val) -> Const | None:
+def _fold_unary(op: str, s: Val, word: int) -> Const | None:
     if op == "-" and _is_int_const(s):
-        return Const(_wrap32(-s.value))
+        return Const(_wrap(-s.value, word))
     if op == "not" and _is_bool_const(s):
         return Const(not s.value)
     return None
@@ -773,8 +773,8 @@ def licm(tac: TAC) -> TAC:
 # `L(env, x)` reads its captures via `IGetField(_, env, i)` = `env[i+1]` = `caps[i]`.
 #
 # If `cv` (and every copy of it) is used ONLY as the function of an IClosureCall —
-# it is never passed as an argument, returned, stored in another record, or read
-# with IGetField — then the record never escapes and its identity is unobservable.
+# it is never passed as an argument, returned, stored in another record or in a
+# top-level name, or read with IGetField — then the record never escapes and its identity is unobservable.
 # We can then, at each call site, INLINE L's body with `IGetField(_, env, i)`
 # rewritten to a direct `IAssign(_, caps[i])`, and DELETE the IAllocClosure. The
 # heap record is now dead — a real `heap_allocs` decrement, the Tier-3 headline —
@@ -796,13 +796,16 @@ def licm(tac: TAC) -> TAC:
 CLOSURE_INLINE_MAX = 24   # max lifted-body length to scalar-replace at a call site
 
 
-def _closure_roots(fn: Function, defcount: dict[str, int]):
+def _closure_roots(fn: Function, defcount: dict[str, int], globals_: frozenset[str]):
     """Map every closure-alias tmp name -> its defining IAllocClosure dst name
-    ('root'), following single-assignment copies, plus root -> (L, caps)."""
+    ('root'), following single-assignment copies, plus root -> (L, caps). A
+    top-level name is never an alias: other functions read it, so a closure that
+    is put there escapes."""
     root: dict[str, str] = {}
     info: dict[str, tuple[str, tuple[Val, ...]]] = {}
     for i in fn.body:
-        if isinstance(i, IAllocClosure) and defcount.get(i.dst.name, 0) == 1:
+        if (isinstance(i, IAllocClosure) and defcount.get(i.dst.name, 0) == 1
+                and i.dst.name not in globals_):
             root[i.dst.name] = i.dst.name
             info[i.dst.name] = (i.fn_name, i.captured)
     changed = True
@@ -811,6 +814,7 @@ def _closure_roots(fn: Function, defcount: dict[str, int]):
         for i in fn.body:
             if (isinstance(i, IAssign) and isinstance(i.src, Tmp)
                     and i.src.name in root and i.dst.name not in root
+                    and i.dst.name not in globals_
                     and defcount.get(i.dst.name, 0) == 1):
                 root[i.dst.name] = root[i.src.name]
                 changed = True
@@ -912,7 +916,7 @@ def closure_elim(tac: TAC) -> TAC:
         for i in fn.body:
             for d in defs(i):
                 defcount[d] = defcount.get(d, 0) + 1
-        root, info = _closure_roots(fn, defcount)
+        root, info = _closure_roots(fn, defcount, globals_)
         if not info:
             continue
         escaped = _closure_escapes(fn, root)
@@ -1533,15 +1537,16 @@ class OptOptions:
     Which passes run. `level` selects a bundle; `enable`/`disable` override
     individual passes on top of it (for attribution / bisection). A pass runs iff
     it is in PASSES and (in the level's bundle or force-enabled) and not
-    force-disabled.
+    force-disabled. `word` is how many bits the target computes an Int with.
     """
     level:   int             = 0
     enable:  frozenset[str]  = field(default_factory=frozenset)
     disable: frozenset[str]  = field(default_factory=frozenset)
+    word:    int             = 32
 
     @staticmethod
-    def O(level: int) -> "OptOptions":
-        return OptOptions(level=level)
+    def O(level: int, word: int = 32) -> "OptOptions":
+        return OptOptions(level=level, word=word)
 
 
 def _bundle(opts: OptOptions) -> set[str]:
@@ -1615,7 +1620,7 @@ def optimize(tac: TAC, opts: OptOptions | None = None) -> TAC:
     for _ in range(_MAX_SWEEPS):
         before = _fingerprint(tac)
         for _name, fn in passes:
-            tac = fn(tac)
+            tac = fn(tac, opts.word) if fn is const_fold else fn(tac)
         if _fingerprint(tac) == before:
             break
     return tac

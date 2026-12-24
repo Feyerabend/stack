@@ -1,0 +1,36 @@
+(* 80 (unsafe) — WHAT GOES ALONG IS THE PROMISE, AND NO MORE.
+
+   `size` may return 0.  Each function here asks too little of it, or takes the value
+   from the wrong branch, and divides by zero for some string or number. *)
+
+module CarriedUnsafe
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s) * 2
+
+fn odd(n : Int) : Bool = n - n / 2 * 2 == 1
+
+fn branch(s : String) : Int = 12 / (if size(s) >= 1 then 1 else size(s))
+
+fn result(s : String) : {v : Int | v > 0} = if size(s) >= 0 then size(s) else 1
+
+fn inside(s : String) : Int = if (let k = size(s) in k > 0) then 1 else 12 / 0
+
+fn chain(s : String) : Int =
+  if (let a = size(s) in let b = a + 1 in b > 1) then 2 else 12 / 0
+
+fn named(s : String) : Int = let k = size(s) in if size(s) >= 0 then 12 / k else 3
+
+fn value(s : String) : Int = 12 / (let k = size(s) in k + 0)
+
+fn known(n : Int) : Int =
+  let b = odd(n) in
+  if odd(n + 1) then (if b then 4 else 12 / 0) else 5
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(branch("ab"))) in
+  let io = print(io, int_to_string(result(""))) in
+  let io = print(io, int_to_string(inside(""))) in
+  let io = print(io, int_to_string(chain("ab"))) in
+  let io = print(io, int_to_string(named(""))) in
+  let io = print(io, int_to_string(value("a"))) in
+  print(io, int_to_string(known(3)))

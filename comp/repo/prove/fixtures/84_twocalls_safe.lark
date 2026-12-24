@@ -1,0 +1,47 @@
+(* 84 — a local function, called twice.
+
+   What such a function computes on the way to its result is computed anew by each call,
+   so what is known of `y` in one call is not known of `y` in the other.  Everything
+   known of each result on its own still counts. *)
+
+module TwocallsSafe
+
+fn up(n : Int) : {v : Int | v > n} = n + 1
+
+(* Each result is what its own call made it. *)
+fn sum(n : Int) : {v : Int | v == 5} =
+  let h = fn (x : Int) => let y = x + 1 in y in
+  let a = h(1) in
+  let b = h(2) in
+  a + b
+
+(* One call, used twice, is one value. *)
+fn once(n : Int) : Int =
+  let h = fn (x : Int) => let y = x * x in y in
+  let a = h(n) in
+  if a == 0 then 0 else 10 / a
+
+(* What a call promises, it promises each time. *)
+fn both(n : Int) : Int =
+  let h = fn (x : Int) => let y = up(x) in y in
+  let a = h(0) in
+  let b = h(a) in
+  10 / a + 10 / b
+
+(* Also when the arguments come one at a time, or an `if` picked the function. *)
+fn curried(n : Int) : Int =
+  let h = fn (x : Int, z : Int) => let y = up(x) in y + z in
+  let g = h(0) in
+  10 / g(0) + 10 / g(1)
+
+fn chosen(n : Int) : Int =
+  let h = if n > 0 then fn (x : Int) => let y = up(x) in y
+          else fn (x : Int) => let y = up(x) in y + 1 in
+  10 / h(0) + 10 / h(1)
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(sum(0))) in
+  let io = print(io, int_to_string(once(2))) in
+  let io = print(io, int_to_string(both(0))) in
+  let io = print(io, int_to_string(curried(0))) in
+  print(io, int_to_string(chosen(1)))

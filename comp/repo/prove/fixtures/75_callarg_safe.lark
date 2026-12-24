@@ -1,0 +1,24 @@
+(* 75 (safe) — A CALL HANDED TO ANOTHER CALL KEEPS ITS PROMISE.
+
+   `inc(size(s))` is `size(s) + 1`, and `size` never returns less than 0. *)
+
+module CallargSafe
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn inc(x : Int) : {v : Int | v == x + 1} = x + 1
+
+fn add(x : Int, y : Int) : {v : Int | v == x + y} = x + y
+
+fn both(x : Int) : ({v : Int | v == x}, {v : Int | v > x}) = (x, x + 1)
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(some(inc(size("abc"))))) in
+  let io = print(io, int_to_string(12 / inc(inc(size(""))))) in
+  let more = add(size("ab")) in
+  let io = print(io, int_to_string(some(more(1)))) in
+  match both(size("a")) with
+  | (_, b) => print(io, int_to_string(some(b)))
+  end

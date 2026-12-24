@@ -33,11 +33,12 @@ Unit          None
 """
 
 from __future__ import annotations
-import sys, os, struct
+import ctypes, math as _math, sys, os, struct
 
 def _f32(x: float) -> float:
-    """Round a Python float to float32 precision (matches RV32 VM register width)."""
-    return struct.unpack('f', struct.pack('f', float(x)))[0]
+    """Round a Python float to float32 precision (matches RV32 VM register width).
+    As in C, a Float too big for it becomes inf."""
+    return ctypes.c_float(x).value
 sys.path.insert(0, os.path.dirname(__file__))
 
 from tac import (
@@ -105,19 +106,25 @@ def _builtin_read(io):
     return _mk_adt("()", [io, line])
 
 def _builtin_int_to_float(n):    return float(n)
-def _builtin_float_to_int(f):    return int(f)
+def _builtin_float_to_int(f):
+    f = _f32(f)
+    if not _math.isfinite(f):
+        raise RuntimeError("float_to_int: not a finite number")
+    if not -2147483648.0 <= f < 2147483648.0:        # an Int of 32 bits
+        raise RuntimeError("float_to_int: too big for an Int")
+    return int(f)
 def _builtin_int_to_string(n):   return str(n)
 def _builtin_float_to_string(f):
     f32 = _f32(f)
     s = f"{f32:.7g}"
-    return s if '.' in s or 'e' in s else s + '.0'
+    return s if '.' in s or 'e' in s or s in ('inf', '-inf', 'nan') else s + '.0'
 
 def _builtin_str_concat(a, b): return a + b
 
 def _builtin_show_float(f):
     f32 = _f32(f)
     s = f"{f32:.7g}"
-    return s if '.' in s or 'e' in s else s + '.0'
+    return s if '.' in s or 'e' in s or s in ('inf', '-inf', 'nan') else s + '.0'
 
 def _builtin_show_bool(b):     return "true" if b else "false"
 
@@ -132,13 +139,17 @@ def _builtin_float_le(a, b):   return _f32(a) <= _f32(b)
 def _builtin_float_gt(a, b):   return _f32(a) > _f32(b)
 def _builtin_float_ge(a, b):   return _f32(a) >= _f32(b)
 
-import math as _math
 def _builtin_string_length(s):    return len(s)
 def _builtin_int_abs(n):          return abs(n)
 def _builtin_float_abs(f):        return abs(f)
-def _builtin_float_sqrt(f):       return _math.sqrt(f) if f >= 0.0 else float('nan')
-def _builtin_float_floor(f):      return float(_math.floor(f))
-def _builtin_float_ceil(f):       return float(_math.ceil(f))
+def _round(to_int, f):
+    """`to_int` is floor or ceil.  As in C, a zero keeps the sign of `f`."""
+    return _math.copysign(to_int(f), f) if _math.isfinite(f) else f
+def _builtin_float_sqrt(f):
+    f = _f32(f)
+    return _f32(_math.sqrt(f)) if f >= 0.0 else float('nan')
+def _builtin_float_floor(f):  return _round(_math.floor, _f32(f))
+def _builtin_float_ceil(f):   return _round(_math.ceil, _f32(f))
 
 # string-decomposition prims (for self-hosting) — mirror cek.py exactly.
 def _builtin_string_index(s, i):
@@ -150,7 +161,7 @@ def _builtin_string_slice(s, lo, hi):
     return s[a:b] if a < b else ""
 
 def _builtin_char_to_string(cp):  return chr(cp & 0xFF)
-def _builtin_float_to_bits(f):    return struct.unpack('I', struct.pack('f', f))[0]
+def _builtin_float_to_bits(f):    return struct.unpack('i', struct.pack('f', _f32(f)))[0]
 
 def _parse_int_strict(s):
     if s == "": return None
@@ -236,13 +247,13 @@ class Frame:
     __slots__ = ("fn", "pc", "regs", "_labels", "_globals")
 
     def __init__(
-        self, fn: Function, params: dict[str, Value],
-        globals_: dict[str, Value] | None = None,
+        self, fn: Function, regs: dict[str, Value],
+        globals_: dict[str, Value],
     ) -> None:
         self.fn       = fn
         self.pc       = 0
-        self.regs: dict[str, Value] = dict(params)
-        self._globals = globals_ or {}
+        self.regs     = regs
+        self._globals = globals_
         self._labels: dict[str, int] = {
             instr.name: i
             for i, instr in enumerate(fn.body)
@@ -304,21 +315,17 @@ class VM:
         # Run global initializer first if present.
         init = self._fns.get("__global_init__")
         if init is not None:
-            self._run_fn(init, {}, capture_globals=True)
+            # It works straight in the globals, since a function that it calls
+            # may read the lets before.
+            self._run_fn(init, self._globals)
 
         main = self._fns.get("main")
         if main is None:
             raise RuntimeError("no main function in TAC program")
-        self._run_fn(main, {"io": io_val})
+        self._run_fn(main, {p: io_val for p in main.params})
 
-    def _run_fn(
-        self, fn: Function, param_dict: dict,
-        capture_globals: bool = False,
-    ) -> None:
+    def _run_fn(self, fn: Function, regs: dict[str, Value]) -> None:
         """Build a Frame for fn, then drive the iterative loop."""
-        regs: dict[str, Value] = {}
-        for p in fn.params:
-            regs[p] = param_dict.get(p)
         frame0 = Frame(fn, regs, self._globals)
 
         # call_stack entries: (Frame, dst_in_caller | None)
@@ -354,10 +361,7 @@ class VM:
 
             if isinstance(instr, IReturn):
                 ret_val = frame.read(instr.val) if instr.val is not None else None
-                finished_frame, dst = call_stack.pop()
-                # Capture globals from __global_init__ before discarding its frame.
-                if capture_globals and finished_frame.fn.name == "__global_init__":
-                    self._globals.update(finished_frame.regs)
+                _, dst = call_stack.pop()
                 if call_stack:
                     caller, _ = call_stack[-1]
                     if dst is not None:
@@ -371,6 +375,8 @@ class VM:
 
                 if callee_name == "__lark_match_fail":
                     raise RuntimeError("non-exhaustive match")
+                if callee_name == "__lark_div_zero":
+                    raise RuntimeError("division by zero")
 
                 if callee_name in _BUILTINS:
                     result = _BUILTINS[callee_name]["__fn__"](*arg_vals)

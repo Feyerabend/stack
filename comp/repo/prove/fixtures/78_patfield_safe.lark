@@ -1,0 +1,25 @@
+(* 78 (safe) — A PATTERN GIVES A CONSTRUCTOR AS MANY FIELDS AS IT HAS.
+
+   None for `Off`, two for `On`, also when it lies inside another. *)
+
+module PatfieldSafe
+
+type Lamp = | Off | On of Int, Int
+
+fn glow(l : Lamp) : {v : Int | v > 0} =
+  match l with
+  | Off      => 1
+  | On(_, _) => 6
+  | _        => 60
+  end
+
+fn first(r : Result(Lamp, String)) : Int =
+  match r with
+  | Ok(On(n, _)) => n
+  | Ok(Off)      => 0
+  | Err(_)       => 0
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(12 / glow(On(7, 8)))) in
+  print(io, int_to_string(first(Ok(On(7, 8)))))

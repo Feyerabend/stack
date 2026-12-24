@@ -64,8 +64,8 @@ WHAT THIS CHECKER DOES NOT DO:
 """
 
 from __future__ import annotations
-import sys, os
-from dataclasses import dataclass, field
+import sys, os, re
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from typing import Union
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -99,13 +99,19 @@ from solver import Sorts, INT, BOOL, OTHER
 # constructor with a Float field is unnameable because its argument is, a predicate
 # over Floats is a refinement ERROR rather than a silent lie, and every path ends in
 # "cannot prove" — the sound direction, as the first version requires.
+#
+# A Float need not look like one.  `i(x)` with `fn i(x : a) : a` returns a value the
+# contract calls `a`, and a `List(a)` may be a list of NaNs.  Such a value may be
+# NAMED, since a name only says "this one"; what it may not have is its run-time `==`
+# read as the logic's.  HM knows the type each comparison is made at, so that is what
+# decides: see `Refiner._note_comparisons`.
 FLOAT = "float"
 
 import lexer as _lexer
 import parser as _parser
 import infer as _infer
 import ty
-from ty import Mono, TCon, TFn, Scheme
+from ty import Mono, TCon, TFn, Scheme, T_INT
 from tree import (
     Program, FnDecl, LetDecl, TypeDecl, TraitDecl, ImplDecl, MeasureDecl,
     TraitMethod, ImplMethod,
@@ -113,9 +119,12 @@ from tree import (
     LetExpr, IfExpr, MatchExpr, Lambda,
     Pat, PWild, PVar, PLit, PCon, PTuple,
     Type, TName, TApply, TFn as STFn, TUnit, TTuple, TRefine,
-    Variant,
+    Variant, Param,
 )
-from typed_tree import TImplDecl
+from typed_tree import (
+    TImplDecl, TLit, TVar as XVar, TCon as XCon, TTupleExpr, TApply as XApply,
+    TBinOp, TUnaryOp, TLetExpr, TIfExpr, TMatchExpr, TLambda,
+)
 
 
 class RefineError(Exception):
@@ -155,9 +164,13 @@ class RBase:
 class RFun:
     """(x: S, ...) -> T — a DEPENDENT function type: T and later parameters may
     mention earlier parameter names.  That dependency is the only reason a
-    contract like `i < len(xs)` can be written at all."""
+    contract like `i < len(xs)` can be written at all.
+
+    `own` are names in `ret` for values that each call computes anew, such as a `let`
+    inside a lambda.  They are bound here, and `_open` gives every call its own."""
     params: tuple[tuple[str, "RType"], ...]
     ret:    "RType"
+    own:    tuple[str, ...] = ()
 
 @dataclass(frozen=True)
 class RTuple:
@@ -505,6 +518,8 @@ class VC:
     # that does not define one of its own — and an INDUCTION VC may not assume the
     # very refinement it is proving (see `_prove_measure`).
     results: dict[str, ResultAxiom] = field(default_factory=dict)
+    # The constructors of the program's data types.  Populated in run() as well.
+    ctors:  frozenset[str] = frozenset()
     # Is this the induction proof of a measure's own result refinement?  Only run()
     # reads it, to decide which `results` the VC is entitled to.
     ind:    bool = False
@@ -514,7 +529,8 @@ class VC:
         that this obligation happens to mention."""
         fs = self.hyps + [self.goal]
         return self.hyps + result_axioms(fs, self.results, self.sorts) + \
-            measure_axioms(fs, self.cons, self.sorts)
+            measure_axioms(fs, self.cons, self.sorts) + \
+            field_axioms(fs, self.ctors, self.sorts)
 
 
 # THE ONE THING THE LOGIC KNOWS ABOUT A PRIMITIVE, WRITTEN DOWN WHERE IT CAN BE READ.
@@ -687,6 +703,24 @@ def result_axioms(fs: list[Formula], results: dict[str, ResultAxiom],
 # below instantiates `len` at it, and congruence closure does the last step.  One
 # mechanism, fed from two places, rather than two mechanisms that must agree.
 
+# The sort of a measure's field whose type is a type VARIABLE of the measure's own
+# declaration: `x` in `measure len(xs : List(a))`.  Found in `bsorts` and nowhere else.
+ANY = "any"
+
+
+def _fits(bn: str, bs: str, srt: str, arm: MArm) -> bool:
+    """May a term of sort `srt` stand for the field `bn`, declared at `bs`?
+
+    The same sort, yes.  A type variable takes a value of any type, so its field takes a
+    term of any sort — but a Float, which may not be named in an equation.  And a field
+    the equation never mentions takes anything: nothing is substituted."""
+    if bs == srt or (bs == ANY and srt != FLOAT):
+        return True
+    used = pred.free_vars_term(arm.t) if arm.t is not None else \
+        pred.free_vars(arm.f)             # type: ignore[arg-type]
+    return bn not in used and all(bn != g.var for g in arm.guards)
+
+
 def _instantiate(m: "Measure", arm: MArm, target: Term,
                  fields: tuple[Term | None, ...], sorts: Sorts,
                  extras: tuple[Term, ...] = ()) -> Formula | None:
@@ -711,7 +745,7 @@ def _instantiate(m: "Measure", arm: MArm, target: Term,
     for bn, bs, ft in zip(arm.binders, arm.bsorts, fields):
         if bn == "_":
             continue           # the arm ignores this field, so nothing to substitute
-        if ft is None or sorts.of(ft) != bs:
+        if ft is None or not _fits(bn, bs, sorts.of(ft), arm):
             return None
         sub[bn] = ft
 
@@ -729,7 +763,7 @@ def _instantiate(m: "Measure", arm: MArm, target: Term,
         for bn, bs, ft in zip(g.binders, g.bsorts, scrut.args):
             if bn == "_":
                 continue
-            if sorts.of(ft) != bs:
+            if not _fits(bn, bs, sorts.of(ft), arm):
                 return None
             sub[bn] = ft
 
@@ -884,6 +918,75 @@ def measure_axioms(fs: list[Formula],
     return out
 
 
+def field_axioms(fs: list[Formula], ctors: frozenset[str],
+                 sorts: Sorts) -> list[Formula]:
+    """What a constructor was given can be read back: `$Box.0(Box(t)) == t`.
+
+    This is injectivity, said without an implication.  Where `Box(a) == Box(b)` holds,
+    congruence makes the two readings equal, and so `a == b`; the solver has no case to
+    split.  It is what carries a fact about `t` from `Box(t)` to the `n` of a pattern
+    `Box(n)`.  True because a value remembers its fields, and says nothing of whether
+    two constructors differ.
+
+    The symbol carries the field's sort: `Some(1)` and `Some(true)` may stand in one
+    obligation, and one symbol has one sort.  Nothing is said of a Float.
+
+    Only terms an equation reaches can be equal to one another, so fewer than two
+    constructor terms standing as a side of one call for nothing.  Nor is a term read
+    deeper than all the others together could follow it: a list of six hundred
+    elements, matched by `Cons(x, _)`, is read once and not six hundred times."""
+    if not ctors:
+        return []
+    sides: dict[App, None] = {}
+
+    def walk_f(f: Formula) -> None:
+        match f:
+            case Cmp(op="==" | "/=", left=l, right=r):
+                for t in (l, r):
+                    if isinstance(t, App) and t.args and t.fn in ctors:
+                        sides[t] = None
+            case Not(f=g):
+                walk_f(g)
+            case And(left=l, right=r) | Or(left=l, right=r) | Implies(left=l, right=r):
+                walk_f(l); walk_f(r)
+            case _:
+                pass
+
+    for f in fs:
+        walk_f(f)
+    if len(sides) < 2:
+        return []
+
+    def inside(layer: list[App]) -> list[App]:
+        return [t for c in layer for t in c.args
+                if isinstance(t, App) and t.args and t.fn in ctors]
+
+    depths: list[int] = []
+    for c in sides:
+        layer, n = [c], 0
+        while layer:
+            layer, n = inside(layer), n + 1
+        depths.append(n)
+
+    # Layer by layer, so that a term met twice is read at its least depth.
+    read: dict[App, None] = {}
+    layer = list(sides)
+    for _ in range(sum(depths) - max(depths)):
+        layer = [c for c in dict.fromkeys(layer) if c not in read]
+        read.update(dict.fromkeys(layer))
+        layer = inside(layer)
+
+    out: list[Formula] = []
+    for c in read:
+        for i, t in enumerate(c.args):
+            srt = sorts.of(t)
+            if srt != FLOAT:
+                get = f"${c.fn}.{i}:{srt}"
+                sorts.fn[get] = srt
+                out.append(Cmp("==", App(get, (c,)), t))
+    return out
+
+
 # -- The environment ------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -895,6 +998,10 @@ class Env:
     facts:  list[Formula]    = field(default_factory=list)
     vsorts: dict[str, str]   = field(default_factory=dict)
     fsorts: dict[str, str]   = field(default_factory=dict)
+
+    # The program's comparisons that the logic's `==` does not describe, by identity:
+    # see Refiner._note_comparisons.
+    unlike: frozenset[int]   = frozenset()
 
     # Translation memo: AST node (by identity) -> its term under THIS environment.
     #
@@ -926,12 +1033,13 @@ class Env:
         facts  = list(self.facts)
         if isinstance(r, RBase) and not isinstance(r.p, Top):
             facts.append(pred.subst(r.p, {r.vv: PVarT(name)}))
-        return Env(rtypes, facts, vsorts, self.fsorts)
+        return Env(rtypes, facts, vsorts, self.fsorts, self.unlike)
 
     def assume(self, f: Formula) -> "Env":
         if isinstance(f, Top):
             return self
-        return Env(self.rtypes, self.facts + [f], self.vsorts, self.fsorts)
+        return Env(self.rtypes, self.facts + [f], self.vsorts, self.fsorts,
+                   self.unlike)
 
     def sorts(self) -> Sorts:
         """The sort table for this scope — built once per Env, and READ-ONLY.
@@ -1095,9 +1203,8 @@ def _term_opt(e: Expr, env: Env) -> Term | None:
         # about a value the logic could not point at.
         #
         # Congruence gives us exactly what a constructor deserves and no more: equal
-        # fields build equal values.  It does NOT give injectivity (equal values had
-        # equal fields), and we do not assert it — nothing here needs it, and an
-        # axiom nobody needs is an axiom nobody has checked.
+        # fields build equal values.  That equal values had equal fields is an axiom,
+        # stated at the terms an obligation mentions: see `field_axioms`.
         case Con(name=c):
             return None if _con_arity(c, env) else App(c, ())
         case Apply(fn=Con(name=c), args=args):
@@ -1159,7 +1266,10 @@ def formula_opt(e: Expr, env: Env) -> Formula | None:
         case BinOp(op=op, left=l, right=r) if op in ("==", "!="):
             # Equality, by contrast, is fine at ANY sort — congruence closure does
             # not care what a String is — but the two sides must agree, or the atom
-            # is nonsense rather than merely unknown.
+            # is nonsense rather than merely unknown.  (And a comparison the program
+            # makes where a Float may be hiding is not the logic's equality at all.)
+            if id(e) in env.unlike:
+                return None
             lt, rt = term_opt(l, env), term_opt(r, env)
             if lt is None or rt is None:
                 return None
@@ -1210,8 +1320,9 @@ def _term_sort(t: Term, env: Env) -> str:
     return _sort_of_term(t, env)
 
 
-def _branch(c: Expr, env: Env) -> tuple[Formula | None, Env, Env]:
-    """The two environments an `if` opens: (condition, then-env, else-env).
+def _branch(cf: Formula | None, env: Env) -> tuple[Env, Env]:
+    """The two environments an `if` opens, then-env and else-env, when `cf` is its
+    condition, or None when the logic cannot say what the condition is.
 
     THE RULE THIS EXISTS TO ENFORCE: *"I could not translate this"* is not *"this is
     true."*  Both `if` sites used to read
@@ -1231,10 +1342,9 @@ def _branch(c: Expr, env: Env) -> tuple[Formula | None, Env, Env]:
     This is the first version's rule, and it now holds one level up from the solver: a checker that
     cannot say something must say NOTHING — never its negation, and never `true`.
     """
-    cf = formula_opt(c, env)
     if cf is None:
-        return None, env, env
-    return cf, env.assume(cf), env.assume(Not(cf))
+        return env, env
+    return env.assume(cf), env.assume(Not(cf))
 
 
 def _show_expr(e: Expr) -> str:
@@ -1276,7 +1386,9 @@ def subst_rtype(r: RType, sub: dict[str, Term]) -> RType:
             for name, pr in ps:
                 new_ps.append((name, subst_rtype(pr, sub2)))
                 sub2.pop(name, None)                            # later params shadow
-            return RFun(tuple(new_ps), subst_rtype(ret, sub2))
+            for name in r.own:
+                sub2.pop(name, None)
+            return RFun(tuple(new_ps), subst_rtype(ret, sub2), r.own)
         case RTuple(comps=cs):
             return RTuple(tuple(subst_rtype(c, sub) for c in cs))
         case ROpaque():
@@ -1284,14 +1396,274 @@ def subst_rtype(r: RType, sub: dict[str, Term]) -> RType:
     return r
 
 
+def _both(a: Formula, b: Formula) -> Formula:
+    if isinstance(a, Top):
+        return b
+    return a if isinstance(b, Top) else And(a, b)
+
+
+def _bool_rtype(f: Formula | None, known: Formula) -> RType:
+    """The type of a Bool that is true exactly when `f` is, computed where `known`
+    holds.  `f` is None when the logic cannot say when it is true."""
+    if f is None:
+        return RBase("Bool", "v", known)
+    # `v <=> f`, spelled as two implications the solver can use.
+    v = Atom(PVarT("v"))
+    return RBase("Bool", "v", _both(And(Or(Not(v), f), Or(v, Not(f))), known))
+
+
+def _knowing(r: RType, known: Formula) -> RType:
+    """`r`, for a value that exists only where `known` holds.  No name in `known` can be
+    taken for a value binder: see `unique_names`."""
+    if isinstance(known, Top):
+        return r
+    match r:
+        case RBase(base=b, vv=v, p=p) if not isinstance(p, Top):
+            return RBase(b, v, And(p, known), mono=r.mono)
+        case RFun(params=ps, ret=ret):
+            return RFun(ps, _knowing(ret, known), r.own)
+        case RTuple(comps=cs):
+            return RTuple(tuple(_knowing(c, known) for c in cs))
+    return r
+
+
+def _free_names(r: RType) -> set[str]:
+    """The names a type speaks of, its value binders among them, but not the names a
+    function type gives out anew at each call."""
+    match r:
+        case RBase(p=p):
+            return pred.free_vars(p)
+        case RFun(params=ps, ret=ret):
+            return (_free_names(ret) - set(r.own)).union(*(_free_names(p) for _, p in ps))
+        case RTuple(comps=cs):
+            return set().union(*map(_free_names, cs))
+    return set()
+
+
+def plain_rtype(r: RType) -> RType:
+    """The same shape with every refinement forgotten: what is left of `r` once it has
+    been somewhere the checker keeps no contract."""
+    match r:
+        case RBase(base=b, mono=m):
+            return RBase(b, "v", Top(), mono=m)
+        case RFun(params=ps, ret=ret):
+            return RFun(tuple((n, plain_rtype(p)) for n, p in ps), plain_rtype(ret))
+        case RTuple(comps=cs):
+            return RTuple(tuple(plain_rtype(c) for c in cs))
+    return r
+
+
+# -- One name, one variable -----------------------------------------------------
+#
+# The logic names a value by its source name, and it has no scopes: a fact about `x`
+# is about every `x` in the obligation.  Source names do have scopes, so
+# `let x = x + 1 in …` would state `x == x + 1`, and a contradiction proves anything.
+# A name can also outlive its scope inside a synthesised type, `(let x = 1 in x)`, and
+# meet a later `x` there.
+#
+# So the checker reads a copy of the program in which no two binders of a declaration
+# share a name, and none has the name of a global or of a value binder (the `v` of
+# `{v : Int | …}`).  The first `x` keeps its name; the next is `x~2`, which no source
+# program can spell.  An obligation shows that name, because it says which `x` is meant.
+
+class _Unique:
+    def __init__(self, taken: set[str], top: dict[str, str]) -> None:
+        self.taken = taken          # names no local binder may have
+        self.top   = top            # the globals that had to be renamed
+        self.used: set[str] = set()
+
+    def bind(self, n: str, sc: dict[str, str]) -> tuple[str, dict[str, str]]:
+        new, i = n, 1
+        while new in self.used or new in self.taken:
+            i += 1
+            new = f"{n}~{i}"
+        self.used.add(new)
+        return new, {**sc, n: new}
+
+    def params(self, ps: tuple[Param, ...],
+               sc: dict[str, str]) -> tuple[tuple[Param, ...], dict[str, str]]:
+        out: list[Param] = []
+        for p in ps:
+            ann = self.type_(p.ann, sc)         # may mention the parameters before it
+            n, sc = self.bind(p.name, sc)
+            out.append(Param(n, ann))
+        return tuple(out), sc
+
+    def type_(self, t: Type | None, sc: dict[str, str]) -> Type | None:
+        match t:
+            case TRefine(var=v, base=b, pred=p):
+                inner = {k: n for k, n in sc.items() if k != v}
+                return TRefine(v, b, self.expr(p, inner))
+            case TTuple(elems=es):
+                return TTuple(tuple(self.type_(x, sc) for x in es))
+            case STFn(param=a, result=b):
+                return STFn(self.type_(a, sc), self.type_(b, sc))
+        return t
+
+    def pat(self, p: Pat, sc: dict[str, str]) -> tuple[Pat, dict[str, str]]:
+        match p:
+            case PVar(name=n):
+                new, sc = self.bind(n, sc)
+                return PVar(new), sc
+            case PCon(name=c, args=ps):
+                ps, sc = self.pats(ps, sc)
+                return PCon(c, ps), sc
+            case PTuple(elems=ps):
+                ps, sc = self.pats(ps, sc)
+                return PTuple(ps), sc
+        return p, sc
+
+    def pats(self, ps: tuple[Pat, ...],
+             sc: dict[str, str]) -> tuple[tuple[Pat, ...], dict[str, str]]:
+        out: list[Pat] = []
+        for p in ps:
+            p, sc = self.pat(p, sc)
+            out.append(p)
+        return tuple(out), sc
+
+    def expr(self, e: Expr, sc: dict[str, str]) -> Expr:
+        go = self.expr
+        match e:
+            case Var(name=n):
+                return Var(sc.get(n, n))
+            case TupleExpr(elems=es):
+                return TupleExpr(tuple(go(x, sc) for x in es))
+            case Apply(fn=f, args=args):
+                return Apply(go(f, sc), tuple(go(a, sc) for a in args))
+            case BinOp(op=op, left=l, right=r):
+                return BinOp(op, go(l, sc), go(r, sc))
+            case UnaryOp(op=op, operand=x):
+                return UnaryOp(op, go(x, sc))
+            case IfExpr(cond=c, then_=t, else_=f):
+                return IfExpr(go(c, sc), go(t, sc), go(f, sc))
+            case LetExpr(name=n, ann=ann, value=val, body=b):
+                ann, val = self.type_(ann, sc), go(val, sc)
+                n, sc = self.bind(n, sc)
+                return LetExpr(n, ann, val, go(b, sc))
+            case MatchExpr(scrutinee=s, arms=arms):
+                out = []
+                s = go(s, sc)
+                for p, b in arms:
+                    p, inner = self.pat(p, sc)
+                    out.append((p, go(b, inner)))
+                return MatchExpr(s, tuple(out))
+            case Lambda(params=ps, body=b):
+                ps, sc = self.params(ps, sc)
+                return Lambda(ps, go(b, sc))
+        return e
+
+    def decl(self, d):                                          # type: ignore[no-untyped-def]
+        self.used = set()
+        sc = dict(self.top)
+        match d:
+            case FnDecl() | MeasureDecl():
+                ps, sc = self.params(d.params, sc)
+                return replace(d, name=self.top.get(d.name, d.name), params=ps,
+                               return_type=self.type_(d.return_type, sc),
+                               body=self.expr(d.body, sc))
+            case LetDecl():
+                return replace(d, name=self.top.get(d.name, d.name),
+                               ann=self.type_(d.ann, sc), value=self.expr(d.value, sc))
+            case TraitDecl():
+                return replace(d, methods=tuple(
+                    replace(m, typ=self.type_(m.typ, sc)) for m in d.methods))
+            case ImplDecl():
+                ms = []
+                for m in d.methods:
+                    self.used = set()
+                    ps, inner = self.params(m.params, sc)
+                    ms.append(replace(m, params=ps, body=self.expr(m.body, inner)))
+                return replace(d, methods=tuple(ms))
+        return d
+
+
+def _value_binders(x: object, out: set[str]) -> set[str]:
+    """Every name some `{v : T | …}` in the program uses for its value."""
+    work = [x]
+    while work:
+        y = work.pop()
+        if isinstance(y, tuple):
+            work.extend(y)
+        elif is_dataclass(y):
+            if isinstance(y, TRefine):
+                out.add(y.var)
+            work.extend(getattr(y, f.name) for f in fields(y))
+    return out
+
+
+def unique_names(modules: tuple[_infer.Module, ...],
+                 globals_: set[str]) -> tuple[Program, dict[str, str]]:
+    """The modules as one program with one name per variable, and the globals renamed
+    on the way.  A module's names are first those the machine has for them."""
+    # "v" is also the value binder of every type the checker synthesises itself.
+    values = _value_binders(tuple((m.program.decls, m.program.measures)
+                                  for m in modules), {"v"})
+    top = {d.name: f"{d.name}~1" for m in modules for d in m.program.decls
+           if isinstance(d, (FnDecl, LetDecl)) and d.name in values}
+    taken = values | globals_ | {x.name for m in modules for x in m.program.measures}
+    decls:    list = []
+    measures: list = []
+    for m in modules:
+        u = _Unique(taken, {**top, **m.run_names})
+        decls    += [u.decl(d) for d in m.program.decls]
+        measures += [u.decl(x) for x in m.program.measures]
+    return replace(modules[-1].program, decls=tuple(decls), measures=tuple(measures)), top
+
+
+# -- Imports --------------------------------------------------------------------
+#
+# A module is checked together with everything it imports, as one program.  A caller in
+# one file owes what a function in another demands, and `ok` is about what runs, so the
+# imported bodies are walked too.
+#
+# Functions of the same name in two modules are two functions, and infer.py says what the
+# machine calls each.  The other names have no such difference.
+
+def _refuse_shared(programs: tuple[Program, ...], path: str) -> None:
+    """Refuse a trait or measure that is declared in two modules.
+
+    The logic has one symbol for a name, so a proof about the one could be about the
+    other.  Types and constructors are infer.py's to refuse."""
+    owner: dict[tuple[str, str], tuple[Program, bool]] = {}
+    for p in programs:
+        names = [("value", m.name, False) for m in p.measures]
+        for d in p.decls:
+            if isinstance(d, (FnDecl, LetDecl)):
+                names.append(("value", d.name, True))
+            elif isinstance(d, TraitDecl):
+                names.append(("trait", d.name, False))
+        for kind, name, separate in names:
+            first, both = owner.setdefault((kind, name), (p, separate))
+            if first is not p and not (separate and both):
+                raise RefineError(
+                    f"{path}: '{name}' is declared in both module {first.module} and "
+                    f"module {p.module}, and only functions and lets may share a name: "
+                    f"a proof about one could be about the other")
+
+
 # -- The checker ----------------------------------------------------------------
 
 class Refiner:
-    def __init__(self, program: Program, tprog: object, path: str) -> None:
+    def __init__(self, modules: tuple[_infer.Module, ...], tprog: object,
+                 path: str) -> None:
+        """`modules`: those the program imports, and theirs, in the order of `tprog`, and
+        last the program itself."""
+        programs = tuple(m.program for m in modules)
+        _refuse_shared(programs, path)
+        program = programs[-1]
+        # Where each declaration and each measure is from, "" for the file being checked.
+        self.origin = [p.module if p is not program else ""
+                       for p in programs for _ in p.decls]
+        measure_origin = [p.module if p is not program else ""
+                          for p in programs for _ in p.measures]
+        program = replace(program, decls=tuple(d for p in programs for d in p.decls),
+                          measures=tuple(m for p in programs for m in p.measures))
         self.program = program
         self.path    = path
         self.vcs: list[VC] = []
         self._skolem = 0
+        self._born: dict[str, int] = {}     # each invented name, and its number
+        self.skolem_sorts: dict[str, str] = {}
 
         # Global signatures come from HM: refine.py never re-derives a type.  This
         # is the "layer on top of Hindley-Milner" of the refinement notes, made concrete —
@@ -1312,6 +1684,11 @@ class Refiner:
             sc = getattr(d, "scheme", None)
             if sc is not None and hasattr(d, "name"):
                 self.schemes[d.name] = sc
+
+        program, renamed = unique_names(modules, set(self.schemes))
+        self.program = program
+        for old, new in renamed.items():
+            self.schemes[new] = self.schemes.pop(old)
 
         # ONE fresh-variable supply, seeded above every type variable the schemes
         # already contain — which is the invariant a fresh supply is supposed to have
@@ -1345,6 +1722,19 @@ class Refiner:
             if isinstance(d, TypeDecl) and isinstance(d.body, tuple)
         }
         self.adt_names: set[str] = set(self.adts)
+
+        # What each `match` takes apart, by identity: the type infer.py gave the
+        # scrutinee.  Filled in by the same walk that notes the comparisons.
+        self.scrut_monos: dict[int, Mono] = {}
+        # And the type of each call, each `match` and each parameter of a lambda: what
+        # the contracts leave open, infer.py may know to be an Int.
+        self.monos: dict[int, Mono] = {}
+        self.unlike: frozenset[int] = self._note_comparisons(tprog)
+        # Those types have variables of their own, and the supply must stay above them
+        # too: a "fresh" variable that is already in the type it is unified with would
+        # tie two fields together that have nothing to do with each other.
+        self.fresh._n = max(self.fresh._n, 1 + max(
+            (i for m in self.scrut_monos.values() for i in _tvar_ids(m)), default=0))
 
         # The traits a program DECLARES, and the impl methods HM already typed.  A
         # trait is what gives an impl method a contract at all: the impl writes
@@ -1384,16 +1774,22 @@ class Refiner:
         for md in program.measures:
             self._measure_rets[md.name] = ResultAxiom(
                 tuple(p.name for p in md.params), self._measure_ret(md))
-        for md in program.measures:
+        for md, module in zip(program.measures, measure_origin):
+            first = len(self.vcs)
             m = self._elab_measure(md)
             self.measures[m.name] = m
+            self._say_module(module, first)
 
         # Which ADT a constructor belongs to, and — the measure index — which measure
         # equations fire at it.  A measure is TOTAL, so every
         # constructor of its type has exactly one arm here.
+        # A List or a Result the program does not declare is the builtin one.
         self.con_owner: dict[str, str] = {
-            v.name: d.name for d in self.adts.values() for v in d.body  # type: ignore[union-attr]
+            c: d for c, d in BUILTIN_CONS.items() if d not in self.adts
         }
+        self.con_owner.update({
+            v.name: d.name for d in self.adts.values() for v in d.body  # type: ignore[union-attr]
+        })
         self.con_arms: dict[str, tuple[tuple[Measure, MArm], ...]] = {}
         for m in self.measures.values():
             for arm in m.arms:
@@ -1441,7 +1837,8 @@ class Refiner:
     # -- entry --
 
     def run(self) -> list[VC]:
-        for d in self.program.decls:
+        for d, module in zip(self.program.decls, self.origin):
+            first = len(self.vcs)
             if isinstance(d, FnDecl):
                 self._check_fn(d)
             elif isinstance(d, LetDecl):
@@ -1449,8 +1846,13 @@ class Refiner:
                 self.check(d.value, self.globals[d.name], env, f"let {d.name}")
             elif isinstance(d, ImplDecl):
                 self._check_impl(d)
+            self._say_module(module, first)
+        ctors = frozenset(self.con_owner)
         for vc in self.vcs:
             vc.cons = self.con_arms
+            vc.ctors = ctors
+            # The heading speaks of the source, where the name is the one written there.
+            vc.where_ = re.sub(r"(?<=\w)(~\d+|\$\w+)+", "", vc.where_)
             # AN INDUCTION VC MAY NOT ASSUME WHAT IT IS PROVING.  Its goal is about
             # `len(Cons(x, rest))`, and `self.results` would cheerfully assert the
             # measure's declared result AT THAT VERY TERM — the goal would discharge
@@ -1460,11 +1862,21 @@ class Refiner:
             # check has already shown to be smaller.  That is the whole difference
             # between induction and assuming the conclusion.
             vc.results = self.prim_results if vc.ind else self.results
+            # A skolem outlives the call that invented it: the call's result type may
+            # mention it, in scopes where it was never bound.
+            for k, srt in self.skolem_sorts.items():
+                vc.sorts.var.setdefault(k, srt)
         return self.vcs
+
+    def _say_module(self, module: str, first: int) -> None:
+        """The obligations from `first` on are from an imported module: say which."""
+        if module:
+            for vc in self.vcs[first:]:
+                vc.where_ = f"module {module}: {vc.where_}"
 
     def _base_env(self) -> Env:
         env = Env(rtypes=dict(self.globals), facts=[],
-                  vsorts={}, fsorts=dict(self.fsorts))
+                  vsorts={}, fsorts=dict(self.fsorts), unlike=self.unlike)
         # Global *values* (not functions) can appear in predicates, so they need a
         # sort; global functions are UF symbols and are handled by fsorts.
         for name, r in self.globals.items():
@@ -1472,9 +1884,145 @@ class Refiner:
                 env.vsorts[name] = sort_of_rtype(r)
         return env
 
+    # -- which `==` is equality --
+
+    def _note_comparisons(self, tprog: object) -> frozenset[int]:
+        """The `==` and `!=` in the program that the logic may not read as equality.
+
+        The checker's own types cannot answer this: a type variable is opaque to them,
+        whatever it was instantiated to.  infer.py's typed tree has the type of every
+        operand, and it has the shape of the source tree, so the two are walked side by
+        side.  A shape that differs is an error, because a comparison nobody looked at
+        would be taken for equality.
+
+        The same walk notes the type of every scrutinee, for `_bind_pattern`, and those
+        `_typed` asks for."""
+        out: set[int] = set()
+        work: list[tuple[object, object]] = []
+
+        def differ() -> RefineError:
+            return RefineError(
+                f"{self.path}: the typed program does not have the shape of the source")
+
+        ds = [d for d in self.program.decls
+              if isinstance(d, (FnDecl, LetDecl, TypeDecl, ImplDecl))]
+        tds = tprog.decls                                       # type: ignore[attr-defined]
+        if len(tds) != len(ds):
+            raise differ()
+        for d, td in zip(ds, tds):
+            match d:
+                case FnDecl():
+                    work.append((d.body, getattr(td, "body", None)))
+                case LetDecl():
+                    work.append((d.value, getattr(td, "value", None)))
+                case ImplDecl():
+                    tms = getattr(td, "methods", ())
+                    if len(tms) != len(d.methods):
+                        raise differ()
+                    work.extend((m.body, tm.body) for m, tm in zip(d.methods, tms))
+
+        while work:
+            e, t = work.pop()
+            kids: tuple[object, ...]
+            tkids: tuple[object, ...]
+            match (e, t):
+                case (Lit(), TLit()) | (Var(), XVar()) | (Con(), XCon()):
+                    continue
+                case (TupleExpr(elems=es), TTupleExpr(elems=ts)):
+                    kids, tkids = es, ts
+                case (Apply(fn=f, args=es), XApply(fn=tf, args=ts, typ=m)):
+                    self.monos[id(e)] = m
+                    kids, tkids = (f, *es), (tf, *ts)
+                case (BinOp(op=op, left=l, right=r), TBinOp(left=tl, right=tr)):
+                    kids, tkids = (l, r), (tl, tr)
+                    if op in ("==", "!=") and not (
+                            self._eq_is_equality(tl.typ, frozenset())
+                            and self._eq_is_equality(tr.typ, frozenset())):
+                        out.add(id(e))
+                case (UnaryOp(operand=x), TUnaryOp(operand=tx)):
+                    kids, tkids = (x,), (tx,)
+                case (LetExpr(value=v, body=b), TLetExpr(value=tv, body=tb)):
+                    kids, tkids = (v, b), (tv, tb)
+                case (IfExpr(cond=c, then_=a, else_=b),
+                      TIfExpr(cond=tc, then_=ta, else_=tb)):
+                    kids, tkids = (c, a, b), (tc, ta, tb)
+                case (MatchExpr(scrutinee=s, arms=arms),
+                      TMatchExpr(scrutinee=ts_, arms=tarms)):
+                    kids = (s, *(b for _, b in arms))
+                    tkids = (ts_, *(b for _, b in tarms))
+                    self.scrut_monos[id(e)] = ts_.typ
+                    self.monos[id(e)] = t.typ
+                case (Lambda(params=ps, body=b), TLambda(params=tps, body=tb)):
+                    if len(ps) != len(tps):
+                        raise differ()
+                    for p, (_, m) in zip(ps, tps):
+                        self.monos[id(p)] = m
+                    kids, tkids = (b,), (tb,)
+                case _:
+                    raise differ()
+            if len(kids) != len(tkids):
+                raise differ()
+            work.extend(zip(kids, tkids))
+        return frozenset(out)
+
+    def _eq_is_equality(self, m: Mono, seen: frozenset[str]) -> bool:
+        """Is `==` on this type the logic's equality?  Not if a Float can be inside,
+        and a type variable can be anything.  A function is not a Float, whatever it
+        takes or returns: the machine will not compare two, so it never says they
+        differ."""
+        match m:
+            case TCon(name=n) if n in ("Int", "Bool", "String", "IO", "()"):
+                return True
+            case TFn():
+                return True
+            case ty.TTup(elems=es):
+                return all(self._eq_is_equality(x, seen) for x in es)
+            case TCon(name=n) | ty.TApp(head=n):
+                args = m.args if isinstance(m, ty.TApp) else ()
+                if not all(self._eq_is_equality(a, seen) for a in args):
+                    return False
+                if n in seen:
+                    return True
+                d = self.adts.get(n)
+                if d is None:
+                    return n in ("List", "Result")
+                # The fields.  The type's own parameters were answered for as `args`.
+                for v in d.body:                                # type: ignore[union-attr]
+                    cur = self.schemes[v.name].body
+                    own = _tvar_ids(result_mono(cur))
+                    while isinstance(cur, TFn):
+                        f, cur = cur.param, cur.result
+                        if isinstance(f, ty.TVar) and f.id in own:
+                            continue
+                        s = {i: T_INT for i in own}
+                        if not self._eq_is_equality(ty.apply(s, f), seen | {n}):
+                            return False
+                return True
+        return False
+
     def _fresh(self, prefix: str = "$k") -> str:
         self._skolem += 1
-        return f"{prefix}{self._skolem}"
+        name = f"{prefix}{self._skolem}"
+        self._born[name] = self._skolem
+        return name
+
+    def _open(self, f: RFun) -> RType:
+        """What one call of `f` returns.  Two calls compute two values, so a name for a
+        value computed inside `f` may not be shared between them: `y == 1 + 1` and
+        `y == 2 + 1` together would prove anything."""
+        sub: dict[str, Term] = {}
+        for n in f.own:
+            k = self._fresh()
+            if n in self.skolem_sorts:
+                self.skolem_sorts[k] = self.skolem_sorts[n]
+            sub[n] = PVarT(k)
+        return subst_rtype(f.ret, sub) if sub else f.ret
+
+    def _after(self, f: RFun, n: int, sub: dict[str, Term]) -> RType:
+        """What is left of `f` when `n` arguments, named by `sub`, have been given."""
+        if f.params[n:]:
+            return subst_rtype(RFun(f.params[n:], f.ret, f.own), sub)
+        return subst_rtype(self._open(f), sub)
 
     def _rtype_of_mono(self, m: Mono) -> RType:
         """`rtype_of_mono`, told which types are this program's ADTs — so a value of
@@ -1594,7 +2142,8 @@ class Refiner:
             return RFun(tuple(params), self._rtype_of_sig(cur_t, cur_m, env))
         return self._rtype_of_mono(m) if m is not None else ROpaque()
 
-    def _impl_rtype(self, d: ImplDecl, m: ImplMethod, tfn: object) -> RFun:
+    def _impl_rtype(self, d: ImplDecl, m: ImplMethod, tfn: object,
+                    where_: str) -> RFun:
         """The contract an impl method must meet: the trait's signature, read at the
         impl's own parameter names and the impl's own HM types.
 
@@ -1604,7 +2153,7 @@ class Refiner:
         on the trait variable itself, which `_rtype_of_syn` rejects outright.  So the
         signature contributes exactly the predicates and nothing about the type.
 
-        Where the trait is not declared in this file (`Copy`, `Show`), there is no
+        Where no module declares the trait (`Copy`, `Show`), there is no
         signature to read and every part falls back to its HM type — a trivial contract,
         which is a contract, and the body is walked all the same.  Nothing is skipped.
         """
@@ -1620,7 +2169,7 @@ class Refiner:
         sc: Scheme | None = getattr(tfn, "scheme", None)
         cur_m: Mono | None = sc.body if sc is not None else None
 
-        env = self._base_env()
+        env = self._base_env()                  # parameters as the TRAIT promises them
         params: list[tuple[str, RType]] = []
         cur_t: Type | None = sig
         for i, p in enumerate(m.params):
@@ -1634,17 +2183,20 @@ class Refiner:
                 pm = cur_m.param
             cur_m = cur_m.result if isinstance(cur_m, TFn) else None
 
-            # An annotation on the impl method's own parameter wins over the trait's:
-            # it is the more local thing the author wrote, and it is the only place an
-            # impl can say something the trait did not.
+            if st is not None:
+                given = self._rtype_of_sig(st, pm, env)
+            else:
+                given = self._rtype_of_mono(pm) if pm is not None else ROpaque()
+            # An annotation on the impl method's own parameter is what the body may
+            # assume.  A caller has read the trait and nothing else, so what the trait
+            # promises must be enough to keep it: an impl may ask for less than its
+            # trait does, never for more.
+            r = given
             if p.ann is not None:
                 r = self._rtype_of_syn(p.ann, env, pm)
-            elif st is not None:
-                r = self._rtype_of_sig(st, pm, env)
-            else:
-                r = self._rtype_of_mono(pm) if pm is not None else ROpaque()
+                self.subtype(given, r, env, f"{where_}: parameter '{p.name}'")
             params.append((p.name, r))
-            env = env.bind(p.name, r)
+            env = env.bind(p.name, given)
 
         if cur_t is not None:
             ret = self._rtype_of_sig(cur_t, cur_m, env)
@@ -1656,12 +2208,12 @@ class Refiner:
         for m in d.methods:
             tname = _infer._for_type_name(d)
             tfn   = self.impl_tfns.get((d.trait_name, tname, m.name))
-            r     = self._impl_rtype(d, m, tfn)
+            where_ = f"impl {d.trait_name} for {tname}: fn {m.name}"
+            r     = self._impl_rtype(d, m, tfn, where_)
             env   = self._base_env()
             for (name, pr) in r.params:
                 env = env.bind(name, pr)
-            self.check(m.body, r.ret, env,
-                       f"impl {d.trait_name} for {tname}: fn {m.name}: return value")
+            self.check(m.body, r.ret, env, f"{where_}: return value")
 
     # -- measures: surface → equations (the refinement work) --
 
@@ -1821,7 +2373,9 @@ class Refiner:
                         f"is not supported")
         ftypes = [_syn_subst(ft, tsub) for ft in v.payload]
         frs = [_rtrue_of_syn(ft) for ft in ftypes]
-        bsorts = tuple(sort_of_rtype(r) for r in frs)
+        bsorts = tuple(
+            ANY if isinstance(ft, TName) and ft.name[:1].islower() else sort_of_rtype(r)
+            for ft, r in zip(ftypes, frs))
         return binders, frs, bsorts, ftypes
 
     def _elab_arms(self, name: str, ret: RBase, p0_name: str, p0_ann: Type,
@@ -2107,19 +2661,32 @@ class Refiner:
                                    pred.subst(p2, {v2: val}),
                                    env.sorts_v(sort_of_rtype(t))))
 
-            case (RFun(params=ps1, ret=r1), RFun(params=ps2, ret=r2)):
+            case (RFun(params=ps1), RFun(params=ps2)):
                 # Contravariant in parameters, covariant in the result.  Getting this
                 # backwards is the classic way to make a checker unsound, so it is
                 # spelled out rather than skipped: the ARGUMENT flows from the
                 # caller's expectation (ps2) into the callee (ps1).
-                if len(ps1) != len(ps2):
-                    return
+                #
+                # `(a, b) -> c` and `a -> (b -> c)` are one type in Lark, so the
+                # parameters are paired off one at a time and whatever is left over on
+                # either side belongs to the result.  Each pair shares a fresh name: the
+                # two contracts name the same argument differently, and neither name may
+                # be confused with a variable in scope here.
                 inner = env
+                sub1: dict[str, Term] = {}
+                sub2: dict[str, Term] = {}
                 for (n1, a1), (n2, a2) in zip(ps1, ps2):
-                    self.subtype(a2, a1, inner, f"{where_} (parameter {n1})")
-                    inner = inner.bind(n1, a2)
-                sub = {n1: PVarT(n2) for (n1, _), (n2, _) in zip(ps1, ps2)}
-                self.subtype(subst_rtype(r1, sub), r2, inner, f"{where_} (result)")
+                    a1, a2 = subst_rtype(a1, sub1), subst_rtype(a2, sub2)
+                    self.subtype(a2, a1, inner,
+                                 f"{where_} (parameter {n1.split('$')[0] or n1})")
+                    k = self._fresh()
+                    inner = inner.bind(k, a2 if sort_of_rtype(a2) != OTHER
+                                       else _rtype_at_sort(sort_of_rtype(a1)))
+                    sub1[n1] = sub2[n2] = PVarT(k)
+                n = min(len(ps1), len(ps2))
+                left1 = self._after(s, n, sub1)
+                left2 = self._after(t, n, sub2)
+                self.subtype(left1, left2, inner, f"{where_} (result)")
 
             case (RTuple(comps=cs1), RTuple(comps=cs2)):
                 # Componentwise, and covariant in every position — a product is not a
@@ -2129,15 +2696,123 @@ class Refiner:
                 for i, (c1, c2) in enumerate(zip(cs1, cs2)):
                     self.subtype(c1, c2, env, f"{where_} (component {i})")
 
-            case (ROpaque(), RTuple(comps=cs2)):
-                # The source is a product the logic could not synthesise anything
-                # about.  Each component still owes its obligation, discharged from
-                # nothing — provable only if the predicate is a tautology.
-                for i, c2 in enumerate(cs2):
-                    self.subtype(ROpaque(), c2, env, f"{where_} (component {i})")
+            case (RFun() | RTuple(), ROpaque()):
+                # A CONTRACT MAY BE FORGOTTEN ONLY IF IT ASKS FOR NOTHING.  An opaque
+                # target is a type variable, a constructor's field, a parameter nobody
+                # annotated: the function comes out again on the other side as a plain
+                # `Int -> Int`, and whoever calls it there is asked for nothing.  So
+                # each requirement must hold for EVERY argument, and is asked for here,
+                # the last place that knows it.  (Forgetting what a RESULT promises is
+                # free, and the plain type asks nothing about it.)
+                self.subtype(s, plain_rtype(s), env, where_)
+
+            case (ROpaque(), RFun() | RTuple()):
+                # The source is a function or a product the logic knows nothing about.
+                # Whatever the target promises about its results or its components is
+                # still owed, discharged from nothing — provable only if the predicate
+                # is a tautology.
+                self.subtype(plain_rtype(t), t, env, where_)
 
             case _:
                 return
+
+    def _join(self, cf: Formula | None, a: RType, b: RType,
+              both: bool = False) -> RType:
+        """The type of a value that is `a` when `cf` holds and `b` when it does not.
+        `cf` is None when the logic cannot say which.
+
+        A function that is one of two may be called only where the one it turns out to
+        be may be called, so its parameters demand what the selected branch demands —
+        and what BOTH demand, when nobody can say which was selected.  That is `both`:
+        it holds in a parameter's position, and flips on each step into another one, as
+        contravariance does."""
+        if FLOAT in (sort_of_rtype(a), sort_of_rtype(b)):
+            return ROpaque(sort=FLOAT)
+        if isinstance(a, ROpaque):
+            a = plain_rtype(b)
+        if isinstance(b, ROpaque):
+            b = plain_rtype(a)
+        match (a, b):
+            case (RBase(), RBase()) if both or a.base == b.base:
+                v = PVarT("v")
+                pa, pb = pred.subst(a.p, {a.vv: v}), pred.subst(b.p, {b.vv: v})
+                p: Formula
+                if isinstance(pa, Top) and isinstance(pb, Top):
+                    p = Top()
+                elif cf is not None:
+                    p = And(Or(Not(cf), pa), Or(cf, pb))
+                else:
+                    p = And(pa, pb) if both else Or(pa, pb)
+                return RBase(a.base, "v", p, mono=a.mono or b.mono)
+            case (RFun(params=ps1), RFun(params=ps2)):
+                # Paired off one at a time under fresh names, as in `subtype`.
+                params: list[tuple[str, RType]] = []
+                sub1: dict[str, Term] = {}
+                sub2: dict[str, Term] = {}
+                for (n1, a1), (n2, a2) in zip(ps1, ps2):
+                    k = self._fresh(f"{n1}$")
+                    params.append((k, self._join(cf, subst_rtype(a1, sub1),
+                                                 subst_rtype(a2, sub2), not both)))
+                    sub1[n1] = sub2[n2] = PVarT(k)
+                n = len(params)
+                start = self._skolem
+                left1 = self._after(a, n, sub1)
+                left2 = self._after(b, n, sub2)
+                return self._fun(params, self._join(cf, left1, left2, both), start)
+            case (RTuple(comps=cs1), RTuple(comps=cs2)) if len(cs1) == len(cs2):
+                return RTuple(tuple(self._join(cf, c1, c2, both)
+                                    for c1, c2 in zip(cs1, cs2)))
+        return ROpaque()
+
+    def _fun(self, params: list[tuple[str, RType]], ret: RType, start: int) -> RFun:
+        """A function type whose result was worked out from the moment the counter of
+        invented names stood at `start`: names younger than that belong to the call."""
+        names = _free_names(ret) - {n for n, _ in params}
+        return RFun(tuple(params), ret, tuple(sorted(
+            (n for n in names if self._born.get(n, 0) > start), key=self._born.__getitem__)))
+
+    def _leave(self, r: RType, inner: Env, env: Env) -> RType:
+        """`r`, found in `inner`, as `env` may read it.  A binder ends with its scope
+        and the type may still mention it, so it becomes the name of a value nothing
+        more is known about — of a known SORT, or it could not be compared."""
+        sub: dict[str, Term] = {}
+        for n, srt in inner.vsorts.items():
+            if n not in env.vsorts:
+                k = self._fresh()
+                self.skolem_sorts[k] = srt
+                sub[n] = PVarT(k)
+        return subst_rtype(r, sub)
+
+    def _forget(self, e: Expr, env: Env, where_: str) -> RType:
+        """Walk an expression whose value goes where no contract follows it."""
+        r = self.synth(e, env)
+        self.subtype(r, ROpaque(), env, where_)
+        return r
+
+    def _typed(self, x: object, r: RType) -> RType:
+        """`r`, the type of `x`, with what infer.py knows where `r` says nothing.
+
+        A value out of a `match` or a polymorphic function comes back opaque, but it is
+        still an Int if HM says so, and must have that sort: a contract may compare it."""
+        def fill(r: RType, m: Mono | None) -> RType:
+            match (r, m):
+                case (ROpaque(sort=s), TCon(name="Int" | "Bool" | "Float")) if s == OTHER:
+                    return self._rtype_of_mono(m)
+                case (RTuple(comps=cs), ty.TTup(elems=ms)) if len(cs) == len(ms):
+                    return RTuple(tuple(fill(c, x) for c, x in zip(cs, ms)))
+            return r
+        return fill(r, self.monos.get(id(x)))
+
+    def _value(self, e: Expr, env: Env) -> RType:
+        """`synth`, for a value that goes on under another name: a call's result is what
+        the function promised, and is also that call, which a condition may have spoken of."""
+        r = self.synth(e, env)
+        if not isinstance(r, RBase) or not isinstance(e, Apply) or isinstance(e.fn, Con):
+            return r
+        t = term_opt(e, env)
+        if t is None or _sort_of_term(t, env) != sort_of_rtype(r):
+            return r
+        return RBase(r.base, r.vv, _both(Cmp("==", PVarT(r.vv), t), r.p), mono=r.mono)
 
     # -- synthesis --
 
@@ -2221,15 +2896,13 @@ class Refiner:
                     # type says `v != 0` the obligation is discharged and the program
                     # keeps its proof (`nz(x * y)` still proves); if it says nothing,
                     # `$k /= 0` is unprovable, which is the true answer.
-                    denv = env
-                    d = term_opt(r, env) \
-                        if isinstance(rt, RBase) and rt.base == "Int" else None
-                    if d is None:
-                        k = self._fresh()
-                        denv = env.bind(
-                            k, rt if isinstance(rt, RBase) and rt.base == "Int"
-                            else rtrue("Int"))
-                        d = PVarT(k)
+                    #
+                    # The divisor's promise counts when it has a name of its own too:
+                    # `10 / f(x)` is safe if `f` says it never returns zero.
+                    d, known = self._operand(
+                        r, rt if isinstance(rt, RBase) and rt.base == "Int"
+                        else rtrue("Int"), env)
+                    denv = env.assume(known)
                     self.vcs.append(VC(
                         f"division by zero: {_show_expr(r)} must be non-zero",
                         list(denv.facts), Cmp("/=", d, Num(0)), denv.sorts()))
@@ -2240,13 +2913,12 @@ class Refiner:
                 # values a Float can reach, and every road there has to carry it.
                 if FLOAT in (sort_of_rtype(lt), sort_of_rtype(rt)):
                     return ROpaque(sort=FLOAT)
-                t = term_opt(e, env)
-                base = lt.base if isinstance(lt, RBase) else "Int"
-                if t is not None and isinstance(lt, RBase) and isinstance(rt, RBase):
-                    return RBase(base, "v", Cmp("==", PVarT("v"), t))
-                return rtrue(base) if isinstance(lt, RBase) else ROpaque()
+                if isinstance(lt, RBase) and isinstance(rt, RBase):
+                    return self._arith(e, ((l, lt), (r, rt)), env)
+                return rtrue(lt.base) if isinstance(lt, RBase) else ROpaque()
 
-            case BinOp(op=op) if op in _CMP_OPS or op in ("and", "or"):
+            case BinOp(op=op, left=l, right=r) if op in _CMP_OPS or \
+                    op in ("and", "or"):
                 # TRANSLATING AN EXPRESSION IS NOT WALKING IT, AND ONLY THE WALK
                 # COLLECTS OBLIGATIONS.
                 #
@@ -2269,52 +2941,65 @@ class Refiner:
                 # The rule, and it is the same one the impl hole taught: EVERY
                 # SUB-EXPRESSION IS WALKED EXACTLY ONCE, whether or not it is also
                 # translated.  Anything the checker declines to understand it must still
-                # LOOK AT.  `_walk` is that visit, and it is unconditional.
+                # LOOK AT.  The two calls to `synth` are that visit, and they are
+                # unconditional.
                 #
                 # (`and` and `or` are strict in Lark — the CEK evaluates both operands
                 # before `binop` — so both sides are walked with no path condition.  A
                 # short-circuiting `and` would owe the right operand the left one's
                 # truth, and this line would be wrong.)
-                self._walk(e, env)
-                f = formula_opt(e, env)
-                if f is None:
-                    return rtrue("Bool")
-                # `v <=> f`, spelled as two implications the solver can use.
-                v = Atom(PVarT("v"))
-                return RBase("Bool", "v", And(Or(Not(v), f), Or(v, Not(f))))
+                lt, rt = self.synth(l, env), self.synth(r, env)
+                if op in _CMP_OPS:
+                    return _bool_rtype(*self._compare(e, lt, rt, env))
+                lf, p = self._truth(l, lt, env)
+                rf, q = self._truth(r, rt, env)
+                f = None if lf is None or rf is None else \
+                    And(lf, rf) if op == "and" else Or(lf, rf)
+                return _bool_rtype(f, _both(p, q))
 
-            case UnaryOp(op="not"):
-                self._walk(e, env)
-                f = formula_opt(e, env)
-                if f is None:
-                    return rtrue("Bool")
-                v = Atom(PVarT("v"))
-                return RBase("Bool", "v", And(Or(Not(v), f), Or(v, Not(f))))
+            case UnaryOp(op="not", operand=x):
+                xf, p = self._truth(x, self.synth(x, env), env)
+                return _bool_rtype(None if xf is None else Not(xf), p)
 
             case UnaryOp(op="-", operand=x):
                 # The operand is synthesised FIRST and unconditionally: `-(x / y)` owes
                 # an obligation whether or not the negation itself is expressible.  It
                 # used to be walked only when `term_opt` FAILED — so the better the
                 # checker understood the expression, the less it checked it.
+                #
+                # What the operand promised is about the operand.  `-f(x)` is not `>= 0`
+                # because `f(x)` is, so its type is never handed on as it stands.
                 xt = self.synth(x, env)
+                if isinstance(xt, RBase):
+                    return self._arith(e, ((x, xt),), env)
                 t = term_opt(e, env)
                 if t is not None:
                     return RBase("Int", "v", Cmp("==", PVarT("v"), t))
-                return xt
+                return ROpaque(sort=sort_of_rtype(xt))
 
             case Apply(fn=Var(name=fn), args=args) if fn in env.rtypes:
-                return self._apply(fn, env.rtypes[fn], args, env, e)
+                return self._typed(e, self._apply(fn, env.rtypes[fn], args, env, e))
+
+            # The callee need not be a name: `d(1)(0)` calls what `d(1)` returned, and
+            # the contract to keep is the one that value carries.
+            case Apply(fn=f, args=args) if not isinstance(f, (Var, Con)):
+                return self._typed(e, self._apply(_show_expr(f), self.synth(f, env),
+                                                  args, env, e))
 
             case LetExpr(name=n, ann=ann, value=val, body=body):
                 env2 = self._bind_let(n, ann, val, env)
-                return self.synth(body, env2)
+                r = self._value(body, env2)
+                if n in _free_names(r):
+                    # The name ends here, and what is known of it must go along.
+                    r = _knowing(r, pred.conj(env2.facts[len(env.facts):]))
+                return self._leave(r, env2, env)
 
             case IfExpr(cond=c, then_=th, else_=el):
                 # A CONDITION IS AN EXPRESSION.  `_branch` only TRANSLATES it (and
                 # rightly says nothing when it cannot); the walk is owed separately, or
                 # `if (x / y) < x` is proved with no obligations at all.
-                self.synth(c, env)
-                cf, then_env, else_env = _branch(c, env)
+                cf, known = self._truth(c, self.synth(c, env), env)
+                then_env, else_env = _branch(cf, env.assume(known))
                 # The JOIN.  Rather than throw the branches away, keep each under the
                 # condition that selected it: `{v | (c => v==then) and (not c => v==else)}`.
                 # This is what lets `if x > 0 then x else 0 - x` be seen as non-negative
@@ -2324,27 +3009,28 @@ class Refiner:
                 # this join — which duplicated every obligation inside an `if` that sat
                 # in a value position.  Sound, but the count was a lie, and a count is
                 # what this project pins its tests to.)
-                rt = self.synth(th, then_env)
-                re = self.synth(el, else_env)
-                if isinstance(rt, RBase) and isinstance(re, RBase) and rt.base == re.base:
-                    v = PVarT("v")
-                    pt = pred.subst(rt.p, {rt.vv: v})
-                    pe = pred.subst(re.p, {re.vv: v})
-                    # With no condition to case on, the value is still one branch's or
-                    # the other's — `pt or pe` is what survives, and it is exactly the
-                    # weakening of the join below.  (Weaker, never wrong.)
-                    p = Or(pt, pe) if cf is None else \
-                        And(Or(Not(cf), pt), Or(cf, pe))
-                    return RBase(rt.base, "v", p)
-                return rt if isinstance(rt, ROpaque) else rtrue(
-                    rt.base if isinstance(rt, RBase) else "Int")
+                rt = self._value(th, then_env)
+                re = self._value(el, else_env)
+                # With no condition to case on, the value is still one branch's or the
+                # other's — `then or else` is what survives, and it is exactly the
+                # weakening of the join above.  (Weaker, never wrong.)
+                return _knowing(self._join(cf, rt, re), known)
 
             case TupleExpr(elems=elems):
                 return RTuple(tuple(self.synth(x, env) for x in elems))
 
             case MatchExpr():
-                self._walk_match(e, env, None)
-                return ROpaque()
+                # The arms are joined for the contracts in them: a function chosen by a
+                # `match` still demands what it demanded.  About a base value the join
+                # would only say "one of these", and it is left opaque.
+                arms = self._walk_match(e, env, None)
+                if not arms:
+                    return ROpaque()
+                r = arms[0]
+                for r2 in arms[1:]:
+                    r = self._join(None, r, r2)
+                return self._typed(e, r if isinstance(r, (RFun, RTuple)) else ROpaque(
+                    sort=FLOAT if sort_of_rtype(r) == FLOAT else OTHER))
 
             # A LAMBDA'S BODY IS CODE, AND CODE IS WALKED.
             #
@@ -2362,8 +3048,8 @@ class Refiner:
             # is a fact about EVERY PLACE CODE CAN HIDE, and a lambda is one of them.
             #
             # The body is walked with the parameters bound to what is DECLARED about them
-            # and nothing more.  An UNANNOTATED parameter is `ROpaque` — the checker knows
-            # nothing, which is the truth: nothing constrains it, so a division by it is
+            # and nothing more.  An UNANNOTATED parameter has the type HM gave it and no
+            # refinement, which is the truth: nothing constrains it, so a division by it is
             # provable only if it holds for EVERY value, and otherwise goes honestly
             # unproved.  An ANNOTATED parameter carries its refinement, and the body may
             # ASSUME it — but only because the type below makes every caller ESTABLISH it.
@@ -2384,11 +3070,11 @@ class Refiner:
                 params: list[tuple[str, RType]] = []
                 for p in ps:
                     prt = (self._rtype_of_syn(p.ann, inner) if p.ann is not None
-                           else ROpaque())
+                           else self._typed(p, ROpaque()))
                     params.append((p.name, prt))
                     inner = inner.bind(p.name, prt)
-                ret = self.synth(b, inner)
-                return RFun(tuple(params), ret)
+                start = self._skolem
+                return self._fun(params, self.synth(b, inner), start)
 
             case BinOp(op=op):
                 # A NEW OPERATOR MUST NOT BE ABLE TO ENTER THE LANGUAGE BEHIND THE
@@ -2419,24 +3105,141 @@ class Refiner:
         self._walk(e, env)
         return ROpaque()
 
+    def _operand(self, e: Expr, r: RBase, env: Env,
+                 wanted: str = INT) -> tuple[Term, Formula]:
+        """An operand or an argument whose type is `r`: a term for it, and what `r`
+        promises of that term beyond what the term says itself.
+
+        The term for `f(x)` is the bare application, and the solver reads no contract
+        off it, so the promise has to travel beside it.  A value the logic cannot name
+        gets a skolem, of the sort `wanted` if its own type does not say which."""
+        if isinstance(e, (Lit, Var, Con)):
+            # A variable's promise is already a fact.
+            t = term_opt(e, env)
+            if t is not None:
+                return t, Top()
+        if isinstance(e, (BinOp, UnaryOp)) or \
+                isinstance(e, Apply) and isinstance(e.fn, Con):
+            # The type `_arith` built, or `_synth_con`: the term, and the promises met on
+            # the way.  They are passed on as they are, or a long sum would be copied at
+            # every `+`.
+            match r.p:
+                case Cmp(op="==", left=PVarT(name=n), right=t) if n == r.vv:
+                    return t, Top()
+                case And(left=Cmp(op="==", left=PVarT(name=n), right=t), right=known) \
+                        if n == r.vv:
+                    return t, known
+        t = term_opt(e, env)
+        if t is None:
+            k = self._fresh()
+            srt = sort_of_rtype(r)
+            self.skolem_sorts[k] = srt if srt != OTHER else wanted
+            t = PVarT(k)
+        elif wanted == INT == sort_of_rtype(r) and _sort_of_term(t, env) == OTHER:
+            # `id(n)` is an Int, but `id` may return anything, so the term has no sort
+            # to be compared at.  Its value has, and is given a name.
+            k = self._fresh()
+            self.skolem_sorts[k] = INT
+            return PVarT(k), _both(Cmp("==", PVarT(k), t),
+                                   pred.subst(r.p, {r.vv: PVarT(k)}))
+        elif r.p == Cmp("==", PVarT(r.vv), t):
+            return t, Top()
+        return t, pred.subst(r.p, {r.vv: t})
+
+    def _compare(self, e: BinOp, lt: RType, rt: RType,
+                 env: Env) -> tuple[Formula | None, Formula]:
+        """What the comparison `e` says, if the logic can say it, and what the types of
+        its two sides promise of them: `f(x) >= 0` is true if `f` never returns less."""
+        known: Formula = Top()
+        ts: list[Term | None] = []
+        for x, r in ((e.left, lt), (e.right, rt)):
+            t = term_opt(x, env)
+            if isinstance(r, RBase) and sort_of_rtype(r) != FLOAT and \
+                    not (t is None and isinstance(r.p, Top)):
+                t, p = self._operand(x, r, env, OTHER)
+                known = _both(known, p)
+            ts.append(t)
+        f = formula_opt(e, env)
+        l, r_ = ts
+        if f is not None or l is None or r_ is None or id(e) in env.unlike:
+            return f, known
+        # A side only its promise is known of has a skolem for a name.
+        ls, rs = (self.skolem_sorts.get(t.name) or _sort_of_term(t, env)
+                  if isinstance(t, PVarT) else _sort_of_term(t, env) for t in (l, r_))
+        if ls != rs or ls == FLOAT or e.op not in ("==", "!=") and ls != INT:
+            return None, known
+        return Cmp(_CMP_OPS[e.op], l, r_), known
+
+    def _truth(self, e: Expr, r: RType, env: Env) -> tuple[Formula | None, Formula]:
+        """The Bool `e`, whose type is `r`, as a formula, if there is one, and what is
+        known besides, whether `e` is true or false."""
+        if not isinstance(r, RBase) or r.base != "Bool" or isinstance(r.p, Top):
+            return formula_opt(e, env), Top()
+        if isinstance(e, (BinOp, UnaryOp)):
+            # The type `_bool_rtype` built.
+            whole, known = r.p, Top()
+            if isinstance(whole, And) and isinstance(whole.left, And):
+                whole, known = whole.left, whole.right
+            match whole:
+                case And(left=Or(left=Not(f=Atom(term=PVarT(name=n))), right=f),
+                         right=Or(left=Atom(term=PVarT(name=m)))) if n == m == r.vv:
+                    return f, known
+            return None, r.p
+        if isinstance(e, (Lit, Var, Con)):
+            return formula_opt(e, env), Top()
+        t, known = self._operand(e, r, env, BOOL)
+        return Atom(t), known
+
+    def _arith(self, e: Expr, operands: tuple[tuple[Expr, RBase], ...],
+               env: Env) -> RType:
+        """The value of the Int arithmetic `e`: `{v | v == term and promises}`, where
+        the promises are those of the calls among its operands."""
+        t = term_opt(e, env)
+        if t is None and all(isinstance(r.p, Top) for _, r in operands):
+            return rtrue("Int")
+        ts: list[Term] = []
+        known: Formula = Top()
+        for x, r in operands:
+            xt, p = self._operand(x, r, env)
+            ts.append(xt)
+            known = _both(known, p)
+        if t is None:
+            if isinstance(e, UnaryOp):
+                t = Neg(ts[0])
+            else:
+                assert isinstance(e, BinOp)
+                t = App("$div", tuple(ts)) if e.op == "/" else Arith(e.op, *ts)
+            if not pred.linear_node(t):
+                return rtrue("Int")
+        return RBase("Int", "v", _both(Cmp("==", PVarT("v"), t), known))
+
     def _synth_con(self, c: str, args: tuple[Expr, ...], env: Env) -> RType:
-        """What a constructor application is: itself.
+        """What a constructor application is: itself, and what its fields' own types
+        promised of them.
 
         The arguments are synthesised first and unconditionally — a field may hold a
         division, or a call to a builtin with a precondition, and those obligations
         belong to the program whether or not the constructor around them turns out to
         be nameable."""
-        for a in args:
-            self.synth(a, env)
+        rs = [self._forget(a, env, f"field {i + 1} of {c}")
+              for i, a in enumerate(args)]
         if _con_arity(c, env) != len(args):
             return ROpaque()          # partial application: a function, not a value
-        ts = [term_opt(a, env) for a in args]
-        if any(t is None for t in ts):
-            # A field the logic cannot name (a Float, a lambda).  The value is still a
-            # perfectly good `List`; we simply cannot say WHICH one, so we say nothing.
-            return ROpaque()
-        t = App(c, tuple(x for x in ts if x is not None))
-        return RBase(self.con_owner[c], "v", Cmp("==", PVarT("v"), t))
+        ts: list[Term] = []
+        known: Formula = Top()
+        for a, r in zip(args, rs):
+            t = term_opt(a, env)
+            if isinstance(r, RBase) and sort_of_rtype(r) != FLOAT:
+                t, p = self._operand(a, r, env, OTHER)
+                known = _both(known, p)
+            if t is None:
+                # A field the logic cannot name (a Float, a lambda).  The value is still
+                # a perfectly good `List`; we simply cannot say WHICH one, so we say
+                # nothing.
+                return ROpaque()
+            ts.append(t)
+        return RBase(self.con_owner[c], "v",
+                     _both(Cmp("==", PVarT("v"), App(c, tuple(ts))), known))
 
     def _con_field_sort(self, c: str, i: int) -> str:
         """The sort a measure gives field `i` of constructor `c`.
@@ -2484,13 +3287,20 @@ class Refiner:
 
     def _apply(self, fn: str, ft: RType, args: tuple[Expr, ...],
                env: Env, whole: Expr) -> RType:
-        if not isinstance(ft, RFun) or len(ft.params) != len(args):
-            for a in args:
-                self.synth(a, env)
+        """A call, with as many arguments as it was given.
+
+        Lark functions are curried, so a call may supply fewer arguments than the
+        contract has parameters, or more.  Fewer: the result is a function that still
+        demands what the remaining parameters demand.  More: the surplus goes to the
+        function the call returns."""
+        if not isinstance(ft, RFun):
+            for i, a in enumerate(args):
+                self._forget(a, env, f"call to {fn}: argument {i + 1}")
             return ROpaque()
 
         sub: dict[str, Term] = {}
         inner = env
+        known: Formula = Top()          # what the arguments' own types promised
         for (pname, prt), arg in zip(ft.params, args):
             art = self.synth(arg, inner)
             expected = subst_rtype(prt, sub)
@@ -2499,26 +3309,45 @@ class Refiner:
             # earlier arguments already substituted in — which is why `i < len(xs)`
             # can talk about the `xs` that was passed a moment ago.
             self.subtype(art, expected, inner,
-                         f"call to {fn}: argument '{pname}'")
+                         f"call to {fn}: argument '{pname.split('$')[0] or pname}'")
 
-            t = term_opt(arg, inner)
+            if isinstance(art, RBase):
+                # Its promise holds for the arguments after it, and for the result.
+                t, p = self._operand(arg, art, inner, sort_of_rtype(prt))
+                inner = inner.assume(p)
+                known = _both(known, p)
+            else:
+                t = term_opt(arg, inner)
             if t is None:
-                # An argument the logic cannot name gets a skolem constant, and the
-                # skolem inherits whatever the argument's own type promised.
+                # An argument the logic cannot name gets a skolem constant.
                 k = self._fresh()
                 inner = inner.bind(k, art)
+                srt = sort_of_rtype(art)
+                self.skolem_sorts[k] = srt if srt != OTHER else sort_of_rtype(prt)
                 t = PVarT(k)
             sub[pname] = t
 
-        return subst_rtype(ft.ret, sub)
+        rest: list[tuple[str, RType]] = []
+        for pname, prt in ft.params[len(args):]:
+            # Renamed, because the arguments substituted into the contract may mention
+            # a caller's variable with the same name as a parameter still to come.
+            new = self._fresh(f"{pname}$")
+            rest.append((new, subst_rtype(prt, sub)))
+            sub[pname] = PVarT(new)
+        # `inc(f(x))` is `f(x) + 1`, and what `f` said of `f(x)` is worth no less for that.
+        if rest:
+            return RFun(tuple(rest), _knowing(subst_rtype(ft.ret, sub), known), ft.own)
+        ret = _knowing(subst_rtype(self._open(ft), sub), known)
+        if len(args) > len(ft.params):
+            return self._apply(fn, ret, args[len(ft.params):], inner, whole)
+        return ret
 
     def _bind_let(self, n: str, ann: Type | None, val: Expr, env: Env) -> Env:
         if ann is not None:
             declared = self._rtype_of_syn(ann, env)
             self.check(val, declared, env, f"let {n}")
             return env.bind(n, declared)
-        r = self.synth(val, env)
-        return env.bind(n, r)
+        return env.bind(n, self._value(val, env))
 
     # -- checking --
 
@@ -2529,8 +3358,9 @@ class Refiner:
         VCs with the hypotheses thrown away, and fail on programs that are fine."""
         match e:
             case IfExpr(cond=c, then_=th, else_=el):
-                self.synth(c, env)          # the condition is walked, not just read
-                _cf, then_env, else_env = _branch(c, env)
+                # The condition is walked, not just read.
+                cf, known = self._truth(c, self.synth(c, env), env)
+                then_env, else_env = _branch(cf, env.assume(known))
                 self.check(th, t, then_env, where_)
                 self.check(el, t, else_env, where_)
                 return
@@ -2557,17 +3387,16 @@ class Refiner:
                     len(ps) == len(t.params):
                 inner = env
                 for p, (_, pr) in zip(ps, t.params):
-                    inner = inner.bind(p.name, pr)
+                    inner = inner.bind(p.name, self._typed(p, pr))
                 sub = {n: PVarT(p.name)
                        for (n, _), p in zip(t.params, ps)}
                 self.check(body, subst_rtype(t.ret, sub), inner, where_)
                 return
 
-        r = self.synth(e, env)
-        self.subtype(r, t, env, where_)
+        self.subtype(self._value(e, env), t, env, where_)
 
     def _walk_match(self, e: MatchExpr, env: Env,
-                    expect: "tuple[RType, str] | None") -> None:
+                    expect: "tuple[RType, str] | None") -> list[RType]:
         """Match arms, with the path conditions a literal pattern gives us.
 
         Only literal patterns speak to the logic in the first version: `| 0 =>` tells us the
@@ -2582,9 +3411,17 @@ class Refiner:
         it arrives on its own, because the term is now in the hypotheses and
         VC.assumptions() instantiates `len` at every constructor term it finds.  The
         hook supplies a term; the equations are somebody else's job.
+
+        With nothing expected, the arms' own types are returned.
         """
+        types: list[RType] = []
         st = term_opt(e.scrutinee, env)
         sr = self.synth(e.scrutinee, env)
+        if isinstance(sr, RBase) and sort_of_rtype(sr) != FLOAT:
+            # What its type promises of the value holds in every arm.
+            st, p = self._operand(e.scrutinee, sr, env, OTHER)
+            env = env.assume(p)
+        sm = self.scrut_monos.get(id(e))
         seen: list[Formula] = []
 
         for pat, body in e.arms:
@@ -2603,11 +3440,15 @@ class Refiner:
                     seen.append(f)
                 case PVar(name=n):
                     inner = inner.bind(n, sr)
+                    if st is not None and isinstance(sr, RBase) and \
+                            sort_of_rtype(sr) != FLOAT:
+                        # The value itself, and so not any literal tried before.
+                        inner = inner.assume(Cmp("==", PVarT(n), st))
                 case PCon(name=c, args=ps) if st is not None and \
                         c in self.con_owner and _con_arity(c, inner) == len(ps):
                     # Bind first: the equation's fields are the binders, and a binder
                     # with no sort is a term the logic will refuse to reason about.
-                    inner = self._bind_pattern(pat, inner, sr)
+                    inner = self._bind_pattern(pat, inner, sr, sm)
                     ts: list[Term] = []
                     ok = True
                     for i, sp in enumerate(ps):
@@ -2629,15 +3470,17 @@ class Refiner:
                         inner = inner.assume(
                             Cmp("==", st, App(c, tuple(ts))))
                 case _:
-                    inner = self._bind_pattern(pat, inner, sr)
+                    inner = self._bind_pattern(pat, inner, sr, sm)
 
             if expect is None:
-                self.synth(body, inner)
+                types.append(self._leave(self.synth(body, inner), inner, env))
             else:
                 t, where_ = expect
                 self.check(body, t, inner, where_)
+        return types
 
-    def _bind_pattern(self, pat: Pat, env: Env, scrut: RType | None = None) -> Env:
+    def _bind_pattern(self, pat: Pat, env: Env, scrut: RType | None = None,
+                      mono: Mono | None = None) -> Env:
         """Give a pattern's binders their types — by asking infer.py, not by
         working them out.  `infer_pat` instantiates the constructor's scheme and
         unifies the sub-patterns against its field types, so `| Buf(n) =>` really
@@ -2654,12 +3497,14 @@ class Refiner:
         """
         if isinstance(pat, PTuple) and isinstance(scrut, RTuple) and \
                 len(pat.elems) == len(scrut.comps):
-            for sub, r in zip(pat.elems, scrut.comps):
+            ms = mono.elems if isinstance(mono, ty.TTup) and \
+                len(mono.elems) == len(pat.elems) else (None,) * len(pat.elems)
+            for sub, r, m in zip(pat.elems, scrut.comps, ms):
                 match sub:
                     case PVar(name=n):
                         env = env.bind(n, r)
                     case _:
-                        env = self._bind_pattern(sub, env, r)
+                        env = self._bind_pattern(sub, env, r, m)
             return env
 
         # self.fresh, NOT a new ty.Fresh(): see the comment where it is seeded.  The
@@ -2673,14 +3518,18 @@ class Refiner:
             return env
         # a later version — pin polymorphic fields against the scrutinee's ACTUAL monotype.
         # infer_pat instantiated the constructor with fresh vars, so `Cons(x, _)`
-        # gives `x` a fresh `a` (sort OTHER) with nothing to say `a == Int`.  The
-        # scrutinee has already been synthesised and carries its monotype, so — the
-        # ADT analog of the RTuple case above — unify the pattern's type against it
-        # and `a` is Int.  Best-effort: a scrutinee with no monotype, or a genuinely
-        # polymorphic one, leaves the field OTHER, which is the SOUND fallback.
-        if isinstance(scrut, RBase) and scrut.mono is not None:
+        # gives `x` a fresh `a` (sort OTHER) with nothing to say `a == Int`.  infer.py
+        # gave the scrutinee a type when it checked the program (`mono`), so — the ADT
+        # analog of the RTuple case above — unify the pattern's type against it and `a`
+        # is Int.  It answers for every data type, the builtin List and Result too,
+        # and however the scrutinee was written.  Best-effort: with no type for the
+        # scrutinee, the one its refinement carries will do; with neither, or a
+        # genuinely polymorphic one, the field stays OTHER, which is the SOUND fallback.
+        if mono is None and isinstance(scrut, RBase):
+            mono = scrut.mono
+        if mono is not None:
             try:
-                s = ty.unify(_pt, scrut.mono)
+                s = ty.unify(_pt, mono)
                 local = {k: ty.apply_scheme(s, sc) for k, sc in local.items()}
             except FRONTEND_ERRORS:
                 pass
@@ -2697,8 +3546,9 @@ class Refiner:
                     self.synth(x, env)
             case Apply(fn=f, args=args):
                 self.synth(f, env)
-                for a in args:
-                    self.synth(a, env)
+                for i, a in enumerate(args):
+                    self._forget(a, env,
+                                 f"call to {_show_expr(f)}: argument {i + 1}")
             case BinOp(left=l, right=r):
                 self.synth(l, env)
                 self.synth(r, env)
@@ -2708,6 +3558,10 @@ class Refiner:
                 self.synth(b, env)
             case _:
                 pass
+
+
+# The constructors infer.py knows without a declaration, and their types.
+BUILTIN_CONS = {"Nil": "List", "Cons": "List", "Ok": "Result", "Err": "Result"}
 
 
 def _refinable_base(t: Type) -> str | None:
@@ -2915,8 +3769,9 @@ def _check_program(path: str) -> Result:
 
 def _check_program_inner(path: str) -> Result:
     program = _parser.parse_file(path)
-    tprog   = _infer.typecheck(program, source_file=path)
-    vcs     = Refiner(program, tprog, path).run()
+    loaded: dict[str, _infer.Module | None] = {}
+    tprog   = _infer.typecheck(program, source_file=path, _loaded=loaded)
+    vcs     = Refiner(tuple(m for m in loaded.values() if m), tprog, path).run()
 
     proved = 0
     failed:  list[VC] = []
@@ -2945,6 +3800,18 @@ def _check_program_inner(path: str) -> Result:
     return Result(proved, failed, gave_up)
 
 
+def _show_failed(res: Result) -> None:
+    """Say of every obligation that was not proved what it was."""
+    quit_ = {id(vc) for vc in res.gave_up}
+    for vc in res.failed:
+        # Two different sentences, and the checker owes the user the right one.
+        head = ("gave up (budget exhausted)" if id(vc) in quit_ else "cannot prove")
+        print(f"{head}: {vc.where_}", file=sys.stderr)
+        print(f"    goal: {pred.show(vc.goal)}", file=sys.stderr)
+        if vc.hyps:
+            print(f"    from: {pred.show(pred.conj(vc.hyps))}", file=sys.stderr)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("usage: refine.py <file.lark>", file=sys.stderr)
@@ -2960,14 +3827,8 @@ if __name__ == "__main__":
         print(f"refinement error: {e}", file=sys.stderr)
         sys.exit(2)
 
-    quit_ = {id(vc) for vc in res.gave_up}
-    for vc in res.failed:
-        # Two different sentences, and the checker owes the user the right one.
-        head = ("gave up (budget exhausted)" if id(vc) in quit_ else "cannot prove")
-        print(f"{head}: {vc.where_}", file=sys.stderr)
-        print(f"    goal: {pred.show(vc.goal)}", file=sys.stderr)
-        if vc.hyps:
-            print(f"    from: {pred.show(pred.conj(vc.hyps))}", file=sys.stderr)
+    # On the big stack: a term as deep as the program is as deep to print.
+    _with_big_stack(lambda: _show_failed(res))
 
     if res.failed:
         note = (f" ({len(res.gave_up)} abandoned on a budget)" if res.gave_up else "")

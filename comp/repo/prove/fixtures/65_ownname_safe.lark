@@ -1,0 +1,16 @@
+(* 65 (safe) — A NAME DECLARED AGAIN.
+
+   `stock.lark` has a `top` too, which demands a crate.  The one that is called here is
+   this one: it takes an empty stock, and promises more. *)
+
+module OwnnameSafe
+
+import Stock exposing (Stock, share)
+
+fn top(s : Stock) : {v : Int | v > 0} =
+  match s with
+  | Empty       => 1
+  | Crate(n, _) => if n > 0 then n else 1
+  end
+
+fn main(io : IO) : IO = print(io, int_to_string(share(12, top(Empty))))

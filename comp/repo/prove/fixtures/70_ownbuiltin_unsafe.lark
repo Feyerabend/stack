@@ -1,0 +1,11 @@
+(* 70 (unsafe) — A RESULT OF ITS OWN, AND A FUNCTION THAT GIVES THE BUILTIN ONE.
+
+   string_to_int puts an Int in Ok.  By the type declared here, what is in Ok would be the
+   String, and the program would print a number as if it were one. *)
+
+module OwnbuiltinUnsafe
+
+type Result a b = | Ok of b | Err of a
+
+fn main(io : IO) : IO =
+  print(io, match string_to_int("7") with | Ok(s) => s | Err(n) => int_to_string(n) end)

@@ -1,0 +1,23 @@
+(* 46 — the mutant.  The same order, but the trait promises less.
+
+   `parts` may be 0, and here it is.  `share` stands before the impl that says so, and
+   must be refused all the same. *)
+
+module OrderUnsafe
+
+trait Parts a = {
+  fn parts : a -> {v : Int | v >= 0}
+}
+
+type Dot = | Dot
+
+fn share(d : Dot) : Int = let p = parts(d) in 100 / p
+
+impl Parts for Dot = {
+  fn parts(d) = none(0)
+}
+
+fn none(n : Int) : {v : Int | v == 0} = 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(share(Dot)))

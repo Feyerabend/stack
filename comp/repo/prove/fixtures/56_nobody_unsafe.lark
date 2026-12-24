@@ -1,0 +1,16 @@
+(* 56 — the mutant.  `Rank` has no impl, and `pick` names its method.
+
+   It is never used on anything, so no type is wrong.  The name alone is enough to stop
+   the machine once main calls `pick`. *)
+
+module NobodyUnsafe
+
+trait Rank a = {
+  fn rank : a -> Int
+}
+
+fn pick(n : Int) : Int =
+  let r = rank in n + 1
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(pick(3)))

@@ -1,0 +1,19 @@
+(* 68 (safe) — A BUILTIN TYPE DECLARED AGAIN.
+
+   `reading.lark` uses the builtin `Result`.  This is the same type, written out, so it
+   does not matter that the two have the same constructors when the program runs. *)
+
+module OwnresultSafe
+
+import Reading exposing (amount)
+
+type Result a b = | Ok of a | Err of b
+
+fn below(n : Int, top : {t : Int | t > 0}) : Result(Int, Int) =
+  if n < top then Ok(n) else Err(n)
+
+fn main(io : IO) : IO =
+  print(io, match below(amount("12", 20), 15) with
+            | Ok(n)  => int_to_string(n)
+            | Err(_) => "too much"
+            end)

@@ -1,0 +1,25 @@
+(* 69 (safe) — AN IMPL FOR A TYPE, WITHOUT ITS ARGUMENTS.
+
+   `impl Size for List` is for a list of anything, as `impl Size for List(a)` is.  It does
+   not matter whether the type is builtin or declared here. *)
+
+module BareimplSafe
+
+trait Size a = {
+  fn size : a -> Int
+}
+
+type Box a = | Box of a
+
+impl Size for List = {
+  fn size(xs) = match xs with | Nil => 0 | Cons(_, r) => 1 + size(r) end
+}
+
+impl Size for Box = {
+  fn size(b) = match b with | Box(_) => 1 end
+}
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(some(2) + size(Cons("a", Cons("b", Nil))) + size(Box(7))))

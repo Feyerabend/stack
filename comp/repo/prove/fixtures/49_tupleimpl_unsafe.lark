@@ -1,0 +1,24 @@
+(* 49 — the mutant.  A pair of Floats is given to the impl for a pair of Ints.
+
+   The impl would hand back the Float it finds and call it an Int.  Here that is NaN, so
+   `n == n` is false, and the `else` that is never reached for an Int divides by zero. *)
+
+module TupleImplUnsafe
+
+trait First a = {
+  fn first : a -> Int
+}
+
+impl First for (Int, Int) = {
+  fn first(p) =
+    match p with
+    | (x, y) => x
+    end
+}
+
+fn self(p : (Float, Float)) : Int =
+  let n = first(p) in
+  if n == n then 1 else 100 / 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(self((0.0 / 0.0, 1.0))))

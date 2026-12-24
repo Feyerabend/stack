@@ -1,0 +1,32 @@
+(* 83 — show of a value of any type.
+
+   `shown` does not say that its `x` can be shown.  Each use of it says what `x` is, and
+   that is where it is settled: a primitive type, or one with an impl of Show. *)
+
+module ShowAnySafe
+
+type Coin  = | Coin of Int
+type Box a = | Box of a
+
+impl Show for Coin = {
+  fn show(c) = match c with
+    | Coin(n) => show(n) + "kr"
+  end
+}
+
+impl Show for Box = {
+  fn show(b) = match b with
+    | Box(x) => "[" + show(x) + "]"
+  end
+}
+
+fn shown(x : a) : String = "<" + show(x) + ">"
+
+fn both(x : a, y : b) : String = shown(x) + shown(y)
+
+fn share(n : {v : Int | v > 0}) : String = shown(100 / n)
+
+fn main(io : IO) : IO =
+  let io = print(io, both(Coin(5), Box(Box(1.5)))) in
+  let io = print(io, both(True, "seven")) in
+  print(io, share(4))

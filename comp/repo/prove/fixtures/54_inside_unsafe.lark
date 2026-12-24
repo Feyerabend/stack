@@ -1,0 +1,20 @@
+(* 54 — the mutant.  `Point` has no impl of Show.
+
+   `show` is handed on as a value here, so no call shows what it is used on.  Its type
+   does. *)
+
+module InsideUnsafe
+
+type Point = | Point of Int, Int
+type Line = | Line of Point, Point
+
+fn both(f, p, q) = f(p) + "-" + f(q)
+
+impl Show for Line = {
+  fn show(l) = match l with
+    | Line(p, q) => both(show, p, q)
+  end
+}
+
+fn main(io : IO) : IO =
+  print(io, show(Line(Point(1, 2), Point(3, 4))))

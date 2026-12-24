@@ -256,8 +256,9 @@ class AsmGen:
                 case Const(value=v) if isinstance(v, int):
                     out.append(f"  li   {reg}, {v}")
                 case Const(value=v) if isinstance(v, float):
-                    import struct
-                    bits = struct.unpack("I", struct.pack("f", v))[0]
+                    import ctypes, struct
+                    # as in C, a Float too big for 32 bits becomes inf
+                    bits = struct.unpack("I", struct.pack("f", ctypes.c_float(v).value))[0]
                     out.append(f"  li   {reg}, {bits}  # float {v}")
                 case Const(value=v) if isinstance(v, str):
                     out.append(f"  la   {reg}, {self._str_label(v)}")

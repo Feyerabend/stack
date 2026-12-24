@@ -1,0 +1,20 @@
+(* 47 — the mutant.  `Ok` has two type variables, one for each side of a Result, and they
+   stay two at its first use: `Ok(3)` is as good a Result(Int, String) as any.
+
+   So the types are in order, and what is wrong is the call: nothing says that the number
+   in an Ok is not 0. *)
+
+module FirstUseUnsafe
+
+let r : Result(Int, String) = Ok(0)
+
+fn share(n : {v : Int | v > 0}) : Int = 100 / n
+
+fn get(q : Result(Int, String)) : Int =
+  match q with
+  | Ok(n)  => share(n)
+  | Err(e) => 0
+  end
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(get(r)))

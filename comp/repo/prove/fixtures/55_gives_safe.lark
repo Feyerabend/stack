@@ -1,0 +1,28 @@
+(* 55 — what a method gives back is up to the impl.
+
+   With a parameter of its own for the result, a trait says nothing about it.  The impl
+   does, so a call has the result type of the impl it gets. *)
+
+module GivesSafe
+
+trait Read b a = {
+  fn read_off : a -> b
+}
+
+type Dial = | Dial of Int
+type Label = | Label of Dial
+
+impl Read Int for Dial = {
+  fn read_off(d) = match d with | Dial(n) => n end
+}
+
+impl Read String for Label = {
+  fn read_off(l) = match l with | Label(d) => "no " + int_to_string(read_off(d)) end
+}
+
+fn pass(x) = read_off(x)
+
+fn main(io : IO) : IO =
+  let io = print(io, read_off(Label(Dial(4)))) in
+  let io = print(io, pass(Label(Dial(5)))) in
+  print(io, int_to_string(pass(Dial(6)) + 1))

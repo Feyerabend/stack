@@ -1,0 +1,25 @@
+(* 45 — strings compare, and equal strings have equal lengths.
+
+   `==` on a String is the logic's equality, so what holds of one side holds of the other.
+   `<` is the order of the code points: a prefix comes first, and "Z" comes before "a".
+   The solver says nothing about that order, and nothing here asks it to. *)
+
+module StrEqSafe
+
+fn same(a : String, b : String) : Int =
+  if a == b
+  then (if string_length(a) == string_length(b) then 1 else 1 / 0)
+  else 0
+
+fn order(a : String, b : String) : Int =
+  if a < b then 1 else if a > b then 3 else 2
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(same("ab", "ab"))) in
+  let io = print(io, int_to_string(same("ab", "abc"))) in
+  let io = print(io, int_to_string(order("ab", "abc"))) in
+  let io = print(io, int_to_string(order("abc", "abc"))) in
+  let io = print(io, int_to_string(order("a", "Z"))) in
+  let io = print(io, if "a" != "b" then "differ" else "same") in
+  let io = print(io, if "" <= "a" then "le" else "gt") in
+  print(io, if "é" >= "z" then "ge" else "lt")

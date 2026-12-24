@@ -1,0 +1,15 @@
+(* 58 — the mutant.  `Coin` has no impl of Show, and no other type has one either.
+
+   `show(Coin(5))` is an error, and so is this: handing `show` on first does not make a
+   `Coin` a type that can be shown. *)
+
+module ShowValueUnsafe
+
+type Coin = | Coin of Int
+
+fn use(f : a -> String, x : a) : String = f(x)
+
+fn shown(x : a) : String = use(show, x)
+
+fn main(io : IO) : IO =
+  print(io, shown(7) + " " + shown(Coin(5)))

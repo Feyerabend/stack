@@ -1,0 +1,43 @@
+(* 81 (safe) — AN INT IS AN INT WHEREVER IT HAS BEEN.
+
+   A value out of a `match`, out of a polymorphic function, or handed to a lambda with no
+   annotation has no contract.  It still has a type, and a contract may compare it. *)
+
+module TypedSafe
+
+fn up(n : Int) : {v : Int | v > n} = n + 1
+
+fn above(n : Int, m : {v : Int | v > n}) : {v : Int | v > 0} = m - n
+
+fn id(x) = x
+
+fn use(g, x) = g(x)
+
+fn arm(n : Int) : Int =
+  let x = match n with | 0 => 1 | k => k end in
+  12 / (up(x) - x)
+
+fn asked(n : Int) : Int =
+  let x = match n with | 0 => 1 | k => k end in
+  12 / above(x, x + 1)
+
+fn through(n : Int) : Int = let x = id(n) in 12 / (up(x) - x)
+
+fn argument(n : Int) : Int = 12 / (up(id(n)) - id(n))
+
+fn inner(n : Int) : Int = use(fn (a) => 12 / (up(a) - a), n)
+
+fn tested(n : Int) : Int = let x = id(n) in if x > 0 then 12 / x else 1
+
+fn pair(n : Int) : Int =
+  let p = match n with | 0 => (1, id(2)) | k => (k, id(k)) end in
+  match p with | (a, b) => 12 / (up(b) - b) end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(arm(0))) in
+  let io = print(io, int_to_string(asked(0))) in
+  let io = print(io, int_to_string(through(3))) in
+  let io = print(io, int_to_string(argument(4))) in
+  let io = print(io, int_to_string(inner(2))) in
+  let io = print(io, int_to_string(tested(5))) in
+  print(io, int_to_string(pair(0)))

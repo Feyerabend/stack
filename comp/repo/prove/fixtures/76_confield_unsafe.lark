@@ -1,0 +1,29 @@
+(* 76 (unsafe) — A FIELD KEEPS NO MORE THAN THE CALL THAT FILLED IT PROMISED.
+
+   `size` may return 0, the two fields of a `Pair` are two values, and so are the
+   elements of a list.  A pattern takes each from its own place. *)
+
+module ConfieldUnsafe
+
+type Box = | Box of Int
+type Pair a = | Pair of a, Int
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn pick(s : String) : Int =
+  match size(s) with
+  | 1 => 1
+  | n => some(n)
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(match Box(size("abc")) with | Box(n) => some(n + 1) end)) in
+  let io = print(io, int_to_string(match Box(size("")) with | Box(n) => some(n) end)) in
+  let p = Pair(Box(size("")), size("ab") + 1) in
+  let io = print(io, int_to_string(match p with | Pair(Box(a), b) => some(a) end)) in
+  let xs = Cons(0, Cons(size("") + 2, Nil)) in
+  let io = print(io, int_to_string(match xs with | Cons(n, Cons(_, _)) => some(n) | _ => 0 end)) in
+  let io = print(io, int_to_string(match Ok(size("")) with | Ok(n) => some(n) | Err(_) => 0 end)) in
+  print(io, int_to_string(pick("")))

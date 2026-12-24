@@ -1,0 +1,18 @@
+(* 55 — the mutant.  `pass` hands on a number, and is taken to give a string. *)
+
+module GivesUnsafe
+
+trait Read b a = {
+  fn read_off : a -> b
+}
+
+type Dial = | Dial of Int
+
+impl Read Int for Dial = {
+  fn read_off(d) = match d with | Dial(n) => n end
+}
+
+fn pass(x) = read_off(x)
+
+fn main(io : IO) : IO =
+  print(io, pass(Dial(6)))

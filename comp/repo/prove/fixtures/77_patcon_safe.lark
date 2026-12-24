@@ -1,0 +1,26 @@
+(* 77 (safe) — A PATTERN NAMES A CONSTRUCTOR THAT EXISTS.
+
+   The program's own and the builtin ones, also one inside the other. *)
+
+module PatconSafe
+
+type Light = | Red | Amber | Green of Int
+
+fn wait(l : Light) : {v : Int | v > 0} =
+  match l with
+  | Red      => 9
+  | Amber    => 3
+  | Green(_) => 1
+  | _        => 60
+  end
+
+fn first(r : Result(Light, String)) : Int =
+  match r with
+  | Ok(Green(n)) => n
+  | Ok(l)        => wait(l)
+  | Err(_)       => 0
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(12 / wait(Amber))) in
+  print(io, int_to_string(first(Ok(Green(5)))))

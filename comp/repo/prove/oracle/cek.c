@@ -124,32 +124,6 @@ static LkVal* disp_get(const char* method, const char* type_) {
 }
 
 
-/* -- Constructor table -- */
-
-#ifndef LARK_CON_MAX
-#  define LARK_CON_MAX 128
-#endif
-
-typedef struct { const char* tag; const char* type_name; int arity; } ConEntry;
-static ConEntry _con[LARK_CON_MAX];
-static int      _con_n = 0;
-
-static void con_register(const char* tag, const char* type_name, int arity) {
-    for (int i = 0; i < _con_n; i++) {
-        if (strcmp(_con[i].tag, tag) == 0) {
-            _con[i].type_name = type_name; _con[i].arity = arity; return;
-        }
-    }
-    _con[_con_n++] = (ConEntry){ tag, type_name, arity };
-}
-
-static const char* con_type(const char* tag) {
-    for (int i = 0; i < _con_n; i++)
-        if (strcmp(_con[i].tag, tag) == 0) return _con[i].type_name;
-    return tag;
-}
-
-
 /* -- Value factories -- */
 
 static LkVal lk_int(int32_t i)        { return (LkVal){ .kind=V_INT,     .i=i   }; }
@@ -168,16 +142,18 @@ static LkVal lk_tuple(const LkVal* elems, int n) {
     return (LkVal){ .kind=V_TUPLE, .tup=t };
 }
 
-static LkVal lk_con(const char* tag, const LkVal* fields, int n) {
+static LkVal lk_con(const char* tag, const char* type_name,
+                    const LkVal* fields, int n) {
     LkCon* c = AR(sizeof(LkCon) + (size_t)n * sizeof(LkVal));
-    c->tag = tag; c->n = n;
+    c->tag = tag; c->type_name = type_name; c->n = n;
     if (n > 0) memcpy(c->fields, fields, (size_t)n * sizeof(LkVal));
     return (LkVal){ .kind=V_CON, .con=c };
 }
 
-static LkVal lk_partial(const char* tag, int arity, const LkVal* args, int n) {
+static LkVal lk_partial(const char* tag, const char* type_name, int arity,
+                        const LkVal* args, int n) {
     LkPartCon* pc = AR(sizeof(LkPartCon) + (size_t)n * sizeof(LkVal));
-    pc->tag = tag; pc->arity = arity; pc->n = n;
+    pc->tag = tag; pc->type_name = type_name; pc->arity = arity; pc->n = n;
     if (n > 0) memcpy(pc->args, args, (size_t)n * sizeof(LkVal));
     return (LkVal){ .kind=V_PARTIAL, .part=pc };
 }
@@ -333,7 +309,7 @@ static const char* val_type(LkVal v) {
         case V_BOOL:  return "Bool";
         case V_STR:   return "String";
         case V_UNIT:  return "()";
-        case V_CON:   return con_type(v.con->tag);
+        case V_CON:   return v.con->type_name;
         default:      return "?";
     }
 }
@@ -345,7 +321,7 @@ static int val_eq(LkVal a, LkVal b) {
     if (a.kind != b.kind) return 0;
     switch (a.kind) {
         case V_INT:   return a.i == b.i;
-        case V_FLOAT: return a.f == b.f;
+        case V_FLOAT: return bits_f32(a.f) == bits_f32(b.f);   /* 0.0 is -0.0 */
         case V_BOOL:  return a.b == b.b;
         case V_STR:   return strcmp(a.s, b.s) == 0;
         case V_UNIT:  return 1;
@@ -367,18 +343,73 @@ static LkVal lit_val(LkLit lit) {
 
 /* -- Binary / unary operations -- */
 
+/* `==`: the same constructor with the same contents, all the way down.
+ *
+ * Left to right, as far as the first difference.  A NaN differs from itself
+ * wherever it sits, and a function cannot be compared.  The work left is kept
+ * on a stack of its own, since a value may be nested deeper than C can recurse. */
+static int same(LkVal l, LkVal r) {
+    typedef struct { LkVal l, r; } Pair;
+    size_t n = 1, cap = 64;
+    Pair*  todo = malloc(cap * sizeof *todo);
+    int    eq = 1;
+    if (!todo) { fprintf(stderr, "lark: out of memory\n"); exit(1); }
+    todo[0] = (Pair){ l, r };
+    while (eq && n > 0) {
+        Pair p = todo[--n];
+        const LkVal *xs = NULL, *ys = NULL;
+        int parts = 0;
+        if (p.l.kind == V_CON && p.r.kind == V_CON) {
+            eq = strcmp(p.l.con->tag, p.r.con->tag) == 0;
+            xs = p.l.con->fields; ys = p.r.con->fields; parts = p.l.con->n;
+        } else if (p.l.kind == V_TUPLE && p.r.kind == V_TUPLE) {
+            xs = p.l.tup->elems; ys = p.r.tup->elems; parts = p.l.tup->n;
+        } else if (p.l.kind == V_INT || p.l.kind == V_FLOAT || p.l.kind == V_BOOL
+                   || p.l.kind == V_STR || p.l.kind == V_UNIT) {
+            eq = val_eq(p.l, p.r);
+        } else {
+            fprintf(stderr, "lark: bad binop '=='\n"); exit(1);
+        }
+        if (!eq) break;
+        if (n + (size_t)parts > cap) {
+            cap = 2 * (n + (size_t)parts);
+            todo = realloc(todo, cap * sizeof *todo);
+            if (!todo) { fprintf(stderr, "lark: out of memory\n"); exit(1); }
+        }
+        for (int i = parts - 1; i >= 0; i--)
+            todo[n++] = (Pair){ xs[i], ys[i] };
+    }
+    free(todo);
+    return eq;
+}
+
 static LkVal binop(const char* op, LkVal l, LkVal r) {
     if (strcmp(op, "+") == 0 && l.kind == V_STR && r.kind == V_STR)
         return lk_str(str_cat(l.s, r.s));
+
+    if (l.kind == V_STR && r.kind == V_STR) {
+        /* strcmp compares unsigned bytes, which for UTF-8 is also the order
+         * of the code points. */
+        int c = strcmp(l.s, r.s);
+        if (strcmp(op, "==") == 0) return lk_bool(c == 0);
+        if (strcmp(op, "!=") == 0) return lk_bool(c != 0);
+        if (strcmp(op, "<")  == 0) return lk_bool(c <  0);
+        if (strcmp(op, "<=") == 0) return lk_bool(c <= 0);
+        if (strcmp(op, ">")  == 0) return lk_bool(c >  0);
+        if (strcmp(op, ">=") == 0) return lk_bool(c >= 0);
+    }
 
     if (l.kind == V_INT && r.kind == V_INT) {
         int32_t a = l.i, b = r.i;
         if (strcmp(op, "+")  == 0) return lk_int(a + b);
         if (strcmp(op, "-")  == 0) return lk_int(a - b);
         if (strcmp(op, "*")  == 0) return lk_int(a * b);
-        if (strcmp(op, "/")  == 0) return lk_int(b ? a / b : 0);
+        if (b == 0 && (strcmp(op, "/") == 0 || strcmp(op, "%") == 0)) {
+            fprintf(stderr, "lark: division by zero\n"); exit(1);
+        }
+        if (strcmp(op, "/")  == 0) return lk_int(a / b);
         /* Truncate-toward-zero to match RV32 rem: a - b*(a/b). */
-        if (strcmp(op, "%")  == 0) return lk_int(b ? a - b*(a/b) : 0);
+        if (strcmp(op, "%")  == 0) return lk_int(a - b*(a/b));
         if (strcmp(op, "==") == 0) return lk_bool(a == b);
         if (strcmp(op, "!=") == 0) return lk_bool(a != b);
         if (strcmp(op, "<")  == 0) return lk_bool(a <  b);
@@ -401,6 +432,8 @@ static LkVal binop(const char* op, LkVal l, LkVal r) {
         if (strcmp(op, ">=") == 0) return lk_bool(a >= b);
     }
 
+    if (strcmp(op, "==") == 0) return lk_bool(same(l, r));
+    if (strcmp(op, "!=") == 0) return lk_bool(!same(l, r));
     if (strcmp(op, "and") == 0)
         return lk_bool(l.kind==V_BOOL && r.kind==V_BOOL && l.b && r.b);
     if (strcmp(op, "or") == 0)
@@ -521,14 +554,20 @@ static LkVal apply_builtin(const char* name, LkVal arg) {
 
     if (strcmp(name, "float_to_int") == 0) {
         BUILTIN_EXPECT("Float", V_FLOAT);
-        return lk_int((int32_t)bits_f32(arg.f));
+        float f = bits_f32(arg.f);
+        if (!isfinite(f)) {
+            fprintf(stderr, "lark: float_to_int: not a finite number\n"); exit(1);
+        }
+        if (!(f >= -2147483648.0f && f < 2147483648.0f)) {
+            fprintf(stderr, "lark: float_to_int: too big for an Int\n"); exit(1);
+        }
+        return lk_int((int32_t)f);
     }
 
     if (strcmp(name, "float_to_bits") == 0) {
         /* Reinterpret the float32 bit pattern as an integer (mirrors
            emit_c_ast._f32_bits / cek.py float_to_bits).  arg.f already holds
-           the f32 bits; FLOAT literals are non-negative, so bit 31 is clear
-           and the (int32_t) view equals the unsigned value Python returns. */
+           the f32 bits, and as an Int they have a sign: that of the Float. */
         BUILTIN_EXPECT("Float", V_FLOAT);
         return lk_int((int32_t)arg.f);
     }
@@ -587,10 +626,10 @@ static LkVal apply_builtin(const char* name, LkVal arg) {
         int32_t n;
         if (parse_int_c(arg.s, &n)) {
             LkVal field = lk_int(n);
-            return lk_con("Ok", &field, 1);   /* Result(Int, String) */
+            return lk_con("Ok", "Result", &field, 1);   /* Result(Int, String) */
         }
         LkVal field = lk_str("string_to_int: not an integer");
-        return lk_con("Err", &field, 1);
+        return lk_con("Err", "Result", &field, 1);
     }
 
     if (strcmp(name, "string_to_float") == 0) {
@@ -598,10 +637,10 @@ static LkVal apply_builtin(const char* name, LkVal arg) {
         uint32_t bits;
         if (parse_float_c(arg.s, &bits)) {
             LkVal field = lk_float(bits);
-            return lk_con("Ok", &field, 1);   /* Result(Float, String) */
+            return lk_con("Ok", "Result", &field, 1);   /* Result(Float, String) */
         }
         LkVal field = lk_str("string_to_float: not a float");
-        return lk_con("Err", &field, 1);
+        return lk_con("Err", "Result", &field, 1);
     }
 
     fprintf(stderr, "lark: unknown builtin: %s\n", name);
@@ -729,13 +768,14 @@ static int apply_val(LkVal fn, LkVal arg) {
             }
             if (n == pc->arity) {
                 LkCon* c = AR(sizeof(LkCon) + (size_t)n * sizeof(LkVal));
-                c->tag = pc->tag; c->n = n;
+                c->tag = pc->tag; c->type_name = pc->type_name; c->n = n;
                 memcpy(c->fields, pc->args, (size_t)pc->n * sizeof(LkVal));
                 c->fields[pc->n] = arg;
                 _val = (LkVal){ .kind=V_CON, .con=c };
             } else {
                 LkPartCon* nc = AR(sizeof(LkPartCon) + (size_t)n * sizeof(LkVal));
-                nc->tag = pc->tag; nc->arity = pc->arity; nc->n = n;
+                nc->tag = pc->tag; nc->type_name = pc->type_name;
+                nc->arity = pc->arity; nc->n = n;
                 memcpy(nc->args, pc->args, (size_t)pc->n * sizeof(LkVal));
                 nc->args[pc->n] = arg;
                 _val = (LkVal){ .kind=V_PARTIAL, .part=nc };
@@ -817,9 +857,22 @@ static LkVal cek_run_until(int stop_sp) {
                     break;
 
                 case EXPR_VAR:
+                    _mode = MODE_RET;
+                    _val  = env_lookup(env, e->name);
+                    break;
+
                 case EXPR_CON:
                     _mode = MODE_RET;
                     _val  = env_lookup(env, e->name);
+                    /* The env has one constructor by this name; the type tells
+                     * whose it is here. */
+                    if (_val.kind == V_CON
+                        && strcmp(_val.con->type_name, e->con_type) != 0)
+                        _val = lk_con(e->name, e->con_type, NULL, 0);
+                    else if (_val.kind == V_PARTIAL
+                        && strcmp(_val.part->type_name, e->con_type) != 0)
+                        _val = lk_partial(e->name, e->con_type,
+                                          _val.part->arity, NULL, 0);
                     break;
 
                 case EXPR_TUPLE:
@@ -1047,11 +1100,6 @@ static LkVal cek_run_until(int stop_sp) {
 
 /* Register built-in constructors and names shared by all programs. */
 static void register_builtins(void) {
-    con_register("Nil",  "List",   0);
-    con_register("Cons", "List",   2);
-    con_register("Ok",   "Result", 1);
-    con_register("Err",  "Result", 1);
-
     top_set("print",          lk_builtin("print"));
     top_set("read",           lk_builtin("read"));
     top_set("read_all",       lk_builtin("read_all"));
@@ -1074,15 +1122,29 @@ static void register_builtins(void) {
     top_set("char_to_string", lk_builtin("char_to_string"));
     top_set("string_to_int",  lk_builtin("string_to_int"));
     top_set("string_to_float",lk_builtin("string_to_float"));
-    top_set("Nil",  lk_con("Nil", NULL, 0));
-    top_set("Cons", lk_partial("Cons", 2, NULL, 0));
-    top_set("Ok",   lk_partial("Ok",  1, NULL, 0));
-    top_set("Err",  lk_partial("Err", 1, NULL, 0));
+    top_set("Nil",  lk_con("Nil", "List", NULL, 0));
+    top_set("Cons", lk_partial("Cons", "List", 2, NULL, 0));
+    top_set("Ok",   lk_partial("Ok",  "Result", 1, NULL, 0));
+    top_set("Err",  lk_partial("Err", "Result", 1, NULL, 0));
     top_set("True",  lk_bool(1));
     top_set("False", lk_bool(0));
 }
 
 static void eval_prog(const LkProg* prog) {
+    /* The constructors of the whole program come first: a let may use one
+     * whose type is declared further down. */
+    for (int i = 0; i < prog->n_decls; i++) {
+        const LkDecl* d = prog->decls[i];
+        if (d->kind != DECL_TYPE) continue;
+        for (int j = 0; j < d->type_.n_variants; j++) {
+            const LkVariant* v = &d->type_.variants[j];
+            LkVal cv = v->arity == 0
+                ? lk_con(v->name, d->name, NULL, 0)
+                : lk_partial(v->name, d->name, v->arity, NULL, 0);
+            top_set(v->name, cv);
+        }
+    }
+
     for (int i = 0; i < prog->n_decls; i++) {
         const LkDecl* d = prog->decls[i];
         switch (d->kind) {
@@ -1101,23 +1163,30 @@ static void eval_prog(const LkProg* prog) {
                 break;
 
             case DECL_TYPE:
-                for (int j = 0; j < d->type_.n_variants; j++) {
-                    const LkVariant* v = &d->type_.variants[j];
-                    con_register(v->name, d->name, v->arity);
-                    LkVal cv = v->arity == 0
-                        ? lk_con(v->name, NULL, 0)
-                        : lk_partial(v->name, v->arity, NULL, 0);
-                    top_set(v->name, cv);
-                }
-                break;
+                break;   /* registered above */
 
             case DECL_IMPL:
                 for (int j = 0; j < d->impl.n_methods; j++) {
                     const LkMethod* m = &d->impl.methods[j];
-                    LkVal closure = lk_closure(m->param, m->body, NULL, m->name);
+                    /* No name of its own: in the body too, the method goes by
+                     * the type of the argument, maybe to another impl. */
+                    LkVal closure = lk_closure(m->param, m->body, NULL, NULL);
                     disp_set(m->name, d->name, closure);
-                    if (!top_get(m->name))
+                    LkVal* old = top_get(m->name);
+                    if (!old || old->kind != V_DISPATCH) {
+                        /* A built-in with this name (show) keeps working on
+                         * the primitive types: it is their impl, unless the
+                         * program has given one. */
+                        if (old && old->kind == V_BUILTIN) {
+                            static const char* const prims[] =
+                                { "Int", "Float", "Bool", "String", "()" };
+                            LkVal builtin = *old;
+                            for (int k = 0; k < 5; k++)
+                                if (!disp_get(m->name, prims[k]))
+                                    disp_set(m->name, prims[k], builtin);
+                        }
                         top_set(m->name, lk_dispatch(m->name));
+                    }
                 }
                 break;
         }
@@ -1135,7 +1204,6 @@ void cek_run(const LkProg* prog) {
     _ksp  = 0;
     _top_n = 0;
     _disp_n = 0;
-    _con_n  = 0;
 
     register_builtins();
     eval_prog(prog);

@@ -26,7 +26,7 @@ runtime; all are included in the C output since unused decls are harmless.
 """
 
 from __future__ import annotations
-import os, sys, struct, pathlib
+import ctypes, os, sys, struct
 sys.path.insert(0, os.path.dirname(__file__))
 
 import parser  as _parser
@@ -38,7 +38,6 @@ from typed_tree import (
     TPat, TPWild, TPVar, TPLit, TPCon, TPTuple,
     TVariant,
 )
-from tree import ImportDecl
 
 
 # -- C string escaping --
@@ -62,8 +61,9 @@ def _c_str(s: str) -> str:
 # -- Float bits --
 
 def _f32_bits(f: float) -> int:
-    """Return the IEEE 754 float32 bit pattern as an unsigned 32-bit integer."""
-    return struct.unpack('I', struct.pack('f', float(f)))[0]
+    """Return the IEEE 754 float32 bit pattern as an unsigned 32-bit integer.
+    As in C, a Float too big for 32 bits becomes inf."""
+    return struct.unpack('I', struct.pack('f', ctypes.c_float(f).value))[0]
 
 
 # -- Emitter --
@@ -127,7 +127,8 @@ class Emitter:
 
         elif isinstance(node, TCon):
             self._line(f'static const LkExpr {name} = '
-                       f'{{ .kind=EXPR_CON, .name={_c_str(node.name)} }};')
+                       f'{{ .kind=EXPR_CON, .con_type={_c_str(node.type_name)}, '
+                       f'.name={_c_str(node.name)} }};')
 
         elif isinstance(node, TTupleExpr):
             if not node.elems:
@@ -389,41 +390,6 @@ class Emitter:
         return '\n'.join(header) + '\n'.join(self._lines)
 
 
-# -- Import resolution --
-
-def _load_imports(prog, src_dir: str) -> list:
-    """
-    Resolve imports depth-first.  Return a flat list of TDecl from all
-    imported modules, in dependency order, followed by the main program's
-    decls.  Each module is loaded at most once.
-    """
-    loaded: set[str] = set()
-    result: list     = []
-
-    def load(p, directory):
-        for imp in p.imports:
-            mod = imp.module
-            if mod in loaded:
-                continue
-            loaded.add(mod)
-            candidates = [
-                pathlib.Path(directory) / f'{mod.lower()}.lark',
-                pathlib.Path(directory) / f'{mod}.lark',
-            ]
-            path = next((c for c in candidates if c.exists()), None)
-            if path is None:
-                continue
-            abs_path     = str(path.resolve())
-            imp_prog     = _parser.parse_file(abs_path)
-            imp_tp       = _infer.typecheck(imp_prog, source_file=abs_path)
-            imp_dir      = str(path.parent)
-            load(imp_prog, imp_dir)
-            result.extend(imp_tp.decls)
-
-    load(prog, src_dir)
-    return result
-
-
 # -- Main --
 
 def emit(source_path: str, out_path: str | None = None) -> str:
@@ -434,13 +400,9 @@ def emit(source_path: str, out_path: str | None = None) -> str:
     """
     prog    = _parser.parse_file(source_path)
     tprog   = _infer.typecheck(prog, source_file=source_path)
-    src_dir = os.path.dirname(os.path.abspath(source_path))
-
-    import_decls = _load_imports(prog, src_dir)
-    all_decls    = list(import_decls) + list(tprog.decls)
 
     em = Emitter()
-    decl_names = em.emit_decls(all_decls)
+    decl_names = em.emit_decls(tprog.decls)
     c_src = em.render(source_path, decl_names)
 
     if out_path:

@@ -1,0 +1,21 @@
+(* 83 — the mutant.  `Coin` has no impl of Show.
+
+   The `Box` around it has one, but that shows what is in the box, and so asks for a
+   Show of `Coin` in turn. *)
+
+module ShowAnyUnsafe
+
+type Coin  = | Coin of Int
+type Box a = | Box of a
+
+impl Show for Box = {
+  fn show(b) = match b with
+    | Box(x) => "[" + show(x) + "]"
+  end
+}
+
+fn shown(x : a) : String = "<" + show(x) + ">"
+
+fn main(io : IO) : IO =
+  let io = print(io, shown(Box(7))) in
+  print(io, shown(Box(Coin(5))))

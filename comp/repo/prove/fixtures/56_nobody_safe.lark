@@ -1,0 +1,29 @@
+(* 56 — a method that nobody has an impl of.
+
+   The machine has a name for a method from the first impl on.  A function may use one
+   without any, as long as nothing runs it.  With an impl, the method can be named
+   before it is used on anything. *)
+
+module NobodySafe
+
+trait Size a = {
+  fn size : a -> Int
+}
+
+trait Rank a = {
+  fn rank : a -> Int
+}
+
+type Box = | Box of Int
+
+impl Size for Box = {
+  fn size(b) = match b with | Box(n) => n end
+}
+
+fn above(x, k) = rank(x) + k
+
+let measure_it = size
+
+fn main(io : IO) : IO =
+  let again = size in
+  print(io, int_to_string(measure_it(Box(3)) + again(Box(4))))

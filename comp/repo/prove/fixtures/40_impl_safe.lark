@@ -1,0 +1,31 @@
+(* 40 — an impl keeps its trait's promise.
+
+   Whoever calls `m` has read the trait, not the impl.  An impl may repeat what the
+   trait asks for, leave it unsaid, or ask for less.  It may not ask for more. *)
+
+module ImplSafe
+
+trait Share a = {
+  fn share : a -> {v : Int | v > 0} -> Int
+}
+
+type Same = | Same
+type Less = | Less
+type Bare = | Bare
+
+impl Share for Same = {
+  fn share(t, n : {v : Int | v > 0}) = 100 / n
+}
+
+impl Share for Less = {
+  fn share(t, n : {v : Int | v != 0}) = 200 / n
+}
+
+impl Share for Bare = {
+  fn share(t, n) = 300 / n
+}
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(share(Same, 5))) in
+  let io = print(io, int_to_string(share(Less, 5))) in
+  print(io, int_to_string(share(Bare, 5)))

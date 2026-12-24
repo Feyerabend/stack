@@ -13,23 +13,28 @@ Entry point:
 """
 
 from __future__ import annotations
-import sys, os, pathlib, struct as _struct
+import ctypes as _ctypes, math as _math, sys, os, struct as _struct
 sys.path.insert(0, os.path.dirname(__file__))
 
 def _f32(x: float) -> float:
-    return _struct.unpack('f', _struct.pack('f', float(x)))[0]
+    """Round to float32 as C does: a Float too big for it becomes inf."""
+    return _ctypes.c_float(x).value
+
+def _round(to_int, f: float) -> float:
+    """`to_int` is floor or ceil.  As in C, a zero keeps the sign of `f`."""
+    return _math.copysign(to_int(f), f) if _math.isfinite(f) else f
 
 def _show_float(f: float) -> str:
     s = f"{_f32(f):.7g}"
-    return s if '.' in s or 'e' in s else s + '.0'
+    return s if '.' in s or 'e' in s or s in ('inf', '-inf', 'nan') else s + '.0'
 
 import parser as _parser
 import infer  as _infer
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Union
 
-from tree import Program, ImportDecl
+from tree import Program
 from typed_tree import (
     TProgram, TFnDecl, TLetDecl, TTypeDecl, TImplDecl,
     TExpr, TLit, TVar, TCon, TTupleExpr, TApply, TBinOp, TUnaryOp,
@@ -93,9 +98,13 @@ class VTuple:
 
 @dataclass
 class VCon:
-    """Fully-applied ADT constructor."""
-    tag:     str
-    payload: tuple[Value, ...]
+    """Fully-applied ADT constructor.
+
+    Two types may have a constructor of the same name, one of them built in, so the
+    value says which type it is of."""
+    tag:       str
+    payload:   tuple[Value, ...]
+    type_name: str
     def __repr__(self):
         if not self.payload: return self.tag
         return self.tag + "(" + ", ".join(repr(a) for a in self.payload) + ")"
@@ -103,9 +112,10 @@ class VCon:
 @dataclass
 class VPartialCon:
     """Constructor waiting for more arguments."""
-    tag:   str
-    arity: int
-    args:  tuple[Value, ...]
+    tag:       str
+    arity:     int
+    args:      tuple[Value, ...]
+    type_name: str = field(repr=False)
 
 @dataclass
 class VClosure:
@@ -231,9 +241,7 @@ State = Union[Eval, Return]
 
 @dataclass
 class Machine:
-    dispatch:    dict[tuple[str, str], Value] = field(default_factory=dict)
-    con_to_type: dict[str, str]               = field(default_factory=dict)
-    con_arity:   dict[str, int]               = field(default_factory=dict)
+    dispatch: dict[tuple[str, str], Value] = field(default_factory=dict)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -249,7 +257,7 @@ def _lit_val(v: object) -> Value:
 def _val_eq(a: Value, b: Value) -> bool:
     match (a, b):
         case (VInt(n=x),   VInt(n=y)):   return x == y
-        case (VFloat(f=x), VFloat(f=y)): return x == y
+        case (VFloat(f=x), VFloat(f=y)): return _f32(x) == _f32(y)
         case (VBool(b=x),  VBool(b=y)):  return x == y
         case (VStr(s=x),   VStr(s=y)):   return x == y
         case (VUnit(),     VUnit()):      return True
@@ -268,22 +276,54 @@ def show(v: Value) -> str:
             return t + "(" + ", ".join(show(a) for a in p) + ")"
         case _: return repr(v)
 
-def runtime_type(v: Value, m: Machine) -> str:
+def runtime_type(v: Value) -> str:
     match v:
         case VInt():   return "Int"
         case VFloat(): return "Float"
         case VBool():  return "Bool"
         case VStr():   return "String"
         case VUnit():  return "()"
-        case VCon(tag=t): return m.con_to_type.get(t, t)
+        case VCon(type_name=t): return t
         case _: return "?"
 
 
 # ── Arithmetic / logic ────────────────────────────────────────────────────────
 
+def _same(l: Value, r: Value) -> bool:
+    """`==`: the same constructor with the same contents, all the way down.
+
+    Left to right, as far as the first difference.  A NaN differs from itself wherever
+    it sits, and a function cannot be compared.  The work left is kept in a list, since
+    a value may be nested deeper than Python can recurse."""
+    todo = [(l, r)]
+    while todo:
+        match todo.pop():
+            case (VCon(tag=s, payload=xs), VCon(tag=t, payload=ys)):
+                if s != t:
+                    return False
+                todo.extend(reversed(list(zip(xs, ys))))
+            case (VTuple(elems=xs), VTuple(elems=ys)):
+                todo.extend(reversed(list(zip(xs, ys))))
+            case (VInt() | VFloat() | VBool() | VStr() | VUnit(), _) as pair:
+                if not _val_eq(*pair):
+                    return False
+            case (a, b):
+                raise RuntimeError(f"cannot apply '==' to {a!r} and {b!r}")
+    return True
+
+
 def binop(op: str, l: Value, r: Value) -> Value:
     if op == "+" and isinstance(l, VStr) and isinstance(r, VStr):
         return VStr(l.s + r.s)
+    if isinstance(l, VStr) and isinstance(r, VStr):
+        # In byte order, which for UTF-8 is also the order of the code points.
+        match op:
+            case "==": return VBool(l.s == r.s)
+            case "!=": return VBool(l.s != r.s)
+            case "<":  return VBool(l.s <  r.s)
+            case "<=": return VBool(l.s <= r.s)
+            case ">":  return VBool(l.s >  r.s)
+            case ">=": return VBool(l.s >= r.s)
     if isinstance(l, VInt) and isinstance(r, VInt):
         match op:
             case "+":  return VInt(l.n + r.n)
@@ -310,6 +350,8 @@ def binop(op: str, l: Value, r: Value) -> Value:
             case "<=": return VBool(lf <= rf)
             case ">":  return VBool(lf >  rf)
             case ">=": return VBool(lf >= rf)
+    if op == "==": return VBool(_same(l, r))
+    if op == "!=": return VBool(not _same(l, r))
     if op == "and": return VBool(isinstance(l, VBool) and isinstance(r, VBool) and l.b and r.b)
     if op == "or":  return VBool((isinstance(l, VBool) and l.b) or (isinstance(r, VBool) and r.b))
     raise RuntimeError(f"cannot apply '{op}' to {l!r} and {r!r}")
@@ -371,9 +413,10 @@ def apply(fn: Value, arg: Value, kont: list[Frame], m: Machine) -> State:
             new_env[p] = arg      # last: a parameter shadows the function's own name
             return Eval(body, new_env, kont)
 
-        case VPartialCon(tag=tag, arity=arity, args=args):
+        case VPartialCon(tag=tag, arity=arity, args=args, type_name=tn):
             new_args = args + (arg,)
-            v = VCon(tag, new_args) if len(new_args) == arity else VPartialCon(tag, arity, new_args)
+            v = (VCon(tag, new_args, tn) if len(new_args) == arity
+                 else VPartialCon(tag, arity, new_args, tn))
             return Return(v, kont)
 
         case VBuiltin(name=name, args=collected):
@@ -395,7 +438,7 @@ def apply(fn: Value, arg: Value, kont: list[Frame], m: Machine) -> State:
             return Return(io, kont)
 
         case VDispatch(method=meth):
-            type_name = runtime_type(arg, m)
+            type_name = runtime_type(arg)
             impl = m.dispatch.get((meth, type_name))
             if impl is None:
                 raise RuntimeError(f"no impl of '{meth}' for type '{type_name}'")
@@ -423,15 +466,20 @@ def builtin(name: str, arg: Value, kont: list[Frame], m: Machine) -> State:
             return Return(VFloat(float(arg.n)), kont)
         case "float_to_int":
             assert isinstance(arg, VFloat)
-            return Return(VInt(int(_f32(arg.f))), kont)
+            f = _f32(arg.f)
+            if not _math.isfinite(f):
+                raise RuntimeError("float_to_int: not a finite number")
+            if not -2147483648.0 <= f < 2147483648.0:        # an Int of 32 bits
+                raise RuntimeError("float_to_int: too big for an Int")
+            return Return(VInt(int(f)), kont)
         case "float_to_bits":
-            # Reinterpret the value's IEEE-754 float32 bit pattern as an
-            # unsigned 32-bit integer (mirrors emit_c_ast._f32_bits, which the
-            # self-hosted C emitter needs for FLOAT literal initialisers).  The
-            # raw stored double is truncated to f32 by pack('f'), exactly as
-            # the literal path does.
+            # Reinterpret the value's IEEE-754 float32 bit pattern as a signed
+            # 32-bit integer, so a negative Float gives a negative Int
+            # (mirrors emit_c_ast._f32_bits, which the self-hosted C emitter
+            # needs for FLOAT literal initialisers).  The raw stored double is
+            # rounded to f32 first, exactly as the literal path does.
             assert isinstance(arg, VFloat)
-            return Return(VInt(_struct.unpack('I', _struct.pack('f', arg.f))[0]), kont)
+            return Return(VInt(_struct.unpack('i', _struct.pack('f', _f32(arg.f)))[0]), kont)
         case "int_to_string":
             return Return(VStr(show(arg)), kont)
         case "float_to_string":
@@ -443,19 +491,18 @@ def builtin(name: str, arg: Value, kont: list[Frame], m: Machine) -> State:
             assert isinstance(arg, VFloat)
             return Return(VFloat(_f32(abs(_f32(arg.f)))), kont)
         case "float_sqrt":
-            import math as _math
             assert isinstance(arg, VFloat)
             f = _f32(arg.f)
             v = _f32(_math.sqrt(f)) if f >= 0.0 else float('nan')
             return Return(VFloat(v), kont)
         case "float_floor":
-            import math as _math
             assert isinstance(arg, VFloat)
-            return Return(VFloat(_f32(float(_math.floor(_f32(arg.f))))), kont)
+            f = _f32(arg.f)
+            return Return(VFloat(_round(_math.floor, f)), kont)
         case "float_ceil":
-            import math as _math
             assert isinstance(arg, VFloat)
-            return Return(VFloat(_f32(float(_math.ceil(_f32(arg.f))))), kont)
+            f = _f32(arg.f)
+            return Return(VFloat(_round(_math.ceil, f)), kont)
         case "string_length":
             assert isinstance(arg, VStr)
             return Return(VInt(len(arg.s)), kont)
@@ -472,8 +519,8 @@ def builtin(name: str, arg: Value, kont: list[Frame], m: Machine) -> State:
             assert isinstance(arg, VStr)
             n = _parse_int(arg.s)
             if n is None:
-                return Return(VCon("Err", (VStr("string_to_int: not an integer"),)), kont)
-            return Return(VCon("Ok", (VInt(n),)), kont)
+                return Return(VCon("Err", (VStr("string_to_int: not an integer"),), "Result"), kont)
+            return Return(VCon("Ok", (VInt(n),), "Result"), kont)
         case "string_to_float":
             # Parse a decimal float of the shape the lexer emits — optional
             # sign, digits, '.', digits (no exponent, no prefixes) — so the C
@@ -483,8 +530,8 @@ def builtin(name: str, arg: Value, kont: list[Frame], m: Machine) -> State:
             assert isinstance(arg, VStr)
             f = _parse_float(arg.s)
             if f is None:
-                return Return(VCon("Err", (VStr("string_to_float: not a float"),)), kont)
-            return Return(VCon("Ok", (VFloat(f),)), kont)
+                return Return(VCon("Err", (VStr("string_to_float: not a float"),), "Result"), kont)
+            return Return(VCon("Ok", (VFloat(f),), "Result"), kont)
         case _:
             raise RuntimeError(f"unknown builtin: {name!r}")
 
@@ -597,10 +644,14 @@ def step_eval(expr: TExpr, env: dict, kont: list[Frame], m: Machine) -> State:
                 raise RuntimeError(f"unbound: {n!r}")
             return Return(env[n], kont)
 
-        case TCon(name=n):
+        case TCon(name=n) as c:
             if n not in env:
                 raise RuntimeError(f"unbound constructor: {n!r}")
-            return Return(env[n], kont)
+            v = env[n]
+            if isinstance(v, (VCon, VPartialCon)):
+                # env has one constructor by this name; the type tells whose it is here.
+                v = replace(v, type_name=c.type_name)
+            return Return(v, kont)
 
         case TTupleExpr(elems=elems):
             if not elems:
@@ -703,20 +754,26 @@ def run(init: State, m: Machine) -> Value:
 
 # ── Program evaluation ────────────────────────────────────────────────────────
 
-def make_closure(name: str, params: tuple, body: TExpr, env: dict) -> Value:
-    """Build a (possibly curried) named closure."""
+def make_closure(
+    name: str, params: tuple, body: TExpr, env: dict, method: bool = False
+) -> Value:
+    """Build a (possibly curried) named closure.
+
+    A function's name means the function itself in its body.  A method's does not: it
+    goes by the type of the argument there too, and that may lead to another impl."""
     if not params:
         raise RuntimeError(f"{name!r} has no params")
     p0, _ = params[0]
+    rec_name = None if method else name
     if len(params) == 1:
-        return VClosure(p0, body, dict(env), rec_name=name)
+        return VClosure(p0, body, dict(env), rec_name=rec_name)
     inner = TLambda(params[1:], body, ty.T_UNIT)   # type: ignore
-    return VClosure(p0, inner, dict(env), rec_name=name)
+    return VClosure(p0, inner, dict(env), rec_name=rec_name)
 
 
-def initial_env(m: Machine) -> dict:
+def initial_env() -> dict:
     """Built-in names available in every Lark program."""
-    env = {
+    return {
         "print": VBuiltin("print"),
         "read":  VBuiltin("read"),
         "read_all": VBuiltin("read_all"),
@@ -739,20 +796,13 @@ def initial_env(m: Machine) -> dict:
         "char_to_string":  VBuiltin("char_to_string"),
         "string_to_int":   VBuiltin("string_to_int"),
         "string_to_float": VBuiltin("string_to_float"),
-        "Nil":   VCon("Nil", ()),
-        "Cons":  VPartialCon("Cons", 2, ()),
-        "Ok":    VPartialCon("Ok",  1, ()),
-        "Err":   VPartialCon("Err", 1, ()),
+        "Nil":   VCon("Nil", (), "List"),
+        "Cons":  VPartialCon("Cons", 2, (), "List"),
+        "Ok":    VPartialCon("Ok",  1, (), "Result"),
+        "Err":   VPartialCon("Err", 1, (), "Result"),
         "True":  VBool(True),
         "False": VBool(False),
     }
-    for tag in ("Nil", "Cons"):
-        m.con_to_type[tag] = "List"
-    m.con_arity.update({"Nil": 0, "Cons": 2})
-    for tag in ("Ok", "Err"):
-        m.con_to_type[tag] = "Result"
-    m.con_arity.update({"Ok": 1, "Err": 1})
-    return env
 
 
 def eval_program(
@@ -762,37 +812,50 @@ def eval_program(
     m: Machine,
     env: dict | None = None,
 ) -> dict:
-    """Evaluate all declarations; return the final environment."""
+    """Evaluate all declarations; return the final environment.
+
+    Those of the imported modules are in tprog as well, before the program's own, so
+    neither prog nor source_file is needed to find them."""
     if env is None:
-        env = initial_env(m)
+        env = initial_env()
 
     # Register ADT constructors from TTypeDecl
     for td in tprog.decls:
         if isinstance(td, TTypeDecl) and td.variants:
             for v in td.variants:
                 arity = len(v.payload)
-                m.con_to_type[v.name] = td.name
-                m.con_arity[v.name]   = arity
-                env[v.name] = VCon(v.name, ()) if arity == 0 else VPartialCon(v.name, arity, ())
+                env[v.name] = (VCon(v.name, (), td.name) if arity == 0
+                               else VPartialCon(v.name, arity, (), td.name))
 
-    # Load imports before evaluating anything that might reference them
-    if source_file:
-        src_dir = os.path.dirname(os.path.abspath(source_file))
-        for imp in prog.imports:
-            load_import(imp, src_dir, env, m)
+    # A closure copies the environment it is made in, which holds only what is
+    # declared above it.  `bind` gives each function and method to the closures
+    # already made as well, so that a body may use one declared further down:
+    # is_even can call is_odd, and a function may stand before the impl it needs.
+    closures: list[VClosure] = []
+
+    def bind(name: str, val: Value) -> None:
+        env[name] = val
+        for c in closures:
+            c.env[name] = val
 
     # Evaluate declarations in source order (original sequential behaviour).
     for td in tprog.decls:
         match td:
             case TFnDecl(name=name, params=params, body=body):
-                env[name] = make_closure(name, params, body, env)
+                closure = make_closure(name, params, body, env)
+                closures.append(closure)
+                bind(name, closure)
 
             case TLetDecl(name=name, value=val_expr):
                 env[name] = run(Eval(val_expr, env, []), m)
+                if isinstance(val_expr, TLambda):
+                    closures.append(env[name])
 
             case TImplDecl(trait_name=_, for_type=type_name, methods=methods):
                 for meth in methods:
-                    closure = make_closure(meth.name, meth.params, meth.body, env)
+                    closure = make_closure(
+                        meth.name, meth.params, meth.body, env, method=True)
+                    closures.append(closure)
                     m.dispatch[(meth.name, type_name)] = closure
                     if meth.name not in env or not isinstance(env[meth.name], VDispatch):
                         # First impl for this method: if it was previously a builtin
@@ -803,59 +866,12 @@ def eval_program(
                             for prim in ("Int", "Float", "Bool", "String", "()"):
                                 if (meth.name, prim) not in m.dispatch:
                                     m.dispatch[(meth.name, prim)] = builtin_val
-                        env[meth.name] = VDispatch(meth.name)
+                        bind(meth.name, VDispatch(meth.name))
 
             case _:
                 pass   # TTypeDecl already handled above
 
-    # Backpatch: update every top-level function closure's captured env with
-    # all other top-level function closures.  This wires mutual references so
-    # that is_even can call is_odd even though is_odd was defined later.
-    top_fns = {
-        td.name: env[td.name]
-        for td in tprog.decls
-        if isinstance(td, TFnDecl) and td.name in env
-    }
-    for clos in top_fns.values():
-        if isinstance(clos, VClosure):
-            clos.env.update(top_fns)
-
     return env
-
-
-def load_import(imp: ImportDecl, src_dir: str, env: dict, m: Machine) -> None:
-    """Find, evaluate, and merge an imported module."""
-    module_name = imp.module
-    candidates  = [
-        pathlib.Path(src_dir) / f"{module_name.lower()}.lark",
-        pathlib.Path(src_dir) / f"{module_name}.lark",
-    ]
-    path = next((p for p in candidates if p.exists()), None)
-    if path is None:
-        return
-
-    abs_path      = str(path.resolve())
-    imported_prog = _parser.parse_file(abs_path)
-    imported_tp   = _infer.typecheck(imported_prog, source_file=abs_path)
-
-    # Evaluate the module into a fresh env (shared machine for constructor info)
-    mod_env = eval_program(imported_prog, imported_tp, abs_path, m, initial_env(m))
-
-    exposing = set(imp.exposing) if imp.exposing else None
-
-    for name, val in mod_env.items():
-        if isinstance(val, VBuiltin):
-            continue   # don't re-import built-ins
-        exposed = (
-            exposing is None
-            or name in exposing
-            or (
-                name[0].isupper()
-                and m.con_to_type.get(name) in exposing
-            )
-        )
-        if exposed:
-            env[name] = val
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────

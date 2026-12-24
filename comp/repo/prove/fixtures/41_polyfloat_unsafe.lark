@@ -1,0 +1,26 @@
+(* 41 — the mutant.  Every function divides by zero when it is given NaN.
+
+   NaN is not equal to itself.  It is still a Float after a polymorphic function, a
+   constructor's field or a type variable has let go of the word. *)
+
+module PolyFloatUnsafe
+
+type Box a = | Box of a
+
+fn same(x : a) : a = x
+
+fn through(x : Float) : Int =
+  let a = same(x) in
+  if a == a then 1 else 100 / 0
+
+fn field(x : Float) : Int =
+  match Box(x) with
+  | Box(a) => if a == a then 1 else 100 / 0
+  end
+
+fn any(x : a) : Int =
+  if x != x then 100 / 0 else 1
+
+fn main(io : IO) : IO =
+  let nan = 0.0 / 0.0 in
+  print(io, int_to_string(through(nan) + field(nan) + any(nan)))

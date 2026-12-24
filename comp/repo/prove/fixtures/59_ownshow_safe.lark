@@ -1,0 +1,20 @@
+(* 59 — `show` as the name of a parameter.
+
+   There it is the parameter that is called, and what it takes is for its own type to
+   say.  `Coin` has no impl of Show and needs none.  Outside, `show` is the machine's. *)
+
+module OwnShowSafe
+
+type Coin = | Coin of Int
+
+fn label(show : Coin -> String, c : Coin) : String = "[" + show(c) + "]"
+
+fn kr(c : Coin) : String = match c with
+  | Coin(n) => show(n) + "kr"
+end
+
+fn main(io : IO) : IO =
+  let io = print(io, label(kr, Coin(5))) in
+  let io = print(io, show(7)) in
+  let show = kr in
+  print(io, show(Coin(2)))

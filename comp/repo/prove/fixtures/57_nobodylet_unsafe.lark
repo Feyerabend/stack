@@ -1,0 +1,13 @@
+(* 57 — a mutant of 56_nobody_safe.  The let is worked out where it stands, and its
+   value is a method that has no impl. *)
+
+module NobodyLetUnsafe
+
+trait Rank a = {
+  fn rank : a -> Int
+}
+
+let order = rank
+
+fn main(io : IO) : IO =
+  print(io, "end")

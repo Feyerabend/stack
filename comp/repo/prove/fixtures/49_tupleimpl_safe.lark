@@ -1,0 +1,27 @@
+(* 49 — an impl for a pair of numbers is for a pair of numbers.
+
+   A tuple carries no name at run time, so the machine gives every tuple to the same impl.
+   What is in the tuple has to be settled before the program runs. *)
+
+module TupleImplSafe
+
+trait First a = {
+  fn first : a -> Int
+}
+
+impl First for (Int, Int) = {
+  fn first(p) =
+    match p with
+    | (x, y) => x
+    end
+}
+
+fn both(x : a) : Int = first((x, x))
+
+fn self(p : (Int, Int)) : Int =
+  let n = first(p) in
+  if n == n then n else 1 / 0
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(self((4, 5)))) in
+  print(io, int_to_string(both(7)))

@@ -1,0 +1,31 @@
+(* 71 (unsafe) — A NUMBER TAKEN OUT OF A LIST OR A RESULT.
+
+   `inner` tests that n is at least 0, and `some` wants more than 0. *)
+
+module ElementUnsafe
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn parse(s : String) : {v : Int | v >= 0} =
+  match string_to_int(s) with
+  | Ok(n)  => if n >= 0 then n else 0
+  | Err(_) => 0
+  end
+
+fn first(xs : List(Int)) : {v : Int | v > 0} =
+  match xs with
+  | Cons(n, _) => if n > 0 then n else 1
+  | Nil        => 1
+  end
+
+fn inner(p : (List(List(Int)), Int)) : Int =
+  match p with
+  | (Cons(Cons(n, _), _), _) => if n >= 0 then some(n) else 0
+  | (_, m)                   => m
+  end
+
+fn main(io : IO) : IO =
+  let n = parse("5") in
+  let io = print(io, int_to_string(some(n + 1))) in
+  let io = print(io, int_to_string(some(first(Cons(4, Nil))))) in
+  print(io, int_to_string(inner((Cons(Cons(3, Nil), Nil), 7))))

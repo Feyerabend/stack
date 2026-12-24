@@ -1,0 +1,26 @@
+(* 60 — the mutant.  Two impls of one method for one type.
+
+   The machine keeps the last impl it has come to.  The let is worked out between the two,
+   and gets 3 from the first.  The very same call in main gets 6 from the second. *)
+
+module TwoImplUnsafe
+
+trait Size a = {
+  fn size : a -> Int
+}
+
+type Box = | Box of Int
+
+impl Size for Box = {
+  fn size(b) = match b with | Box(n) => n end
+}
+
+let early : Int = size(Box(3))
+
+impl Size for Box = {
+  fn size(b) = match b with | Box(n) => n * 2 end
+}
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(early)) in
+  print(io, int_to_string(size(Box(3))))

@@ -1,0 +1,13 @@
+(* 74 (safe) — MINUS TURNS A PROMISE ROUND.
+
+   `size` never returns less than 0, so `-size(s)` is never more than 0. *)
+
+module NegateSafe
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn below(n : Int) : {v : Int | v <= 0} = -size("abc") - size("")
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(below(0))) in
+  print(io, int_to_string(12 / (1 - below(0))))

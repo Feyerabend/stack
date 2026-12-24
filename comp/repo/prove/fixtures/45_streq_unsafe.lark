@@ -1,0 +1,14 @@
+(* 45 — the mutant.  A string that comes first need not be the shorter one.
+
+   "ab" < "b", and the program divides by zero.  Reading `<` on strings as an order on
+   their lengths would prove this. *)
+
+module StrEqUnsafe
+
+fn shorter(a : String, b : String) : Int =
+  if a < b
+  then (if string_length(a) < string_length(b) then 1 else 1 / 0)
+  else 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(shorter("ab", "b")))

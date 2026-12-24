@@ -1,0 +1,32 @@
+(* 41 — `==` where no Float can be hiding.
+
+   A type variable says nothing about what is behind it, but the place that filled it in
+   knows.  Where that is an Int, a String or a list of them, `==` is equality, and a
+   value equals itself. *)
+
+module PolyFloatSafe
+
+type List a = | Nil | Cons of a, List(a)
+
+fn same(x : a) : a = x
+
+fn int(n : Int) : Int =
+  let a = same(n) in
+  if a == a then n else 1 / 0
+
+fn head(xs : List(Int)) : Int =
+  match xs with
+  | Nil => 0
+  | Cons(x, r) => if x == x then x else 1 / 0
+  end
+
+(* A Float may be compared.  Nothing is known from it, and here nothing has to be. *)
+fn float(x : Float, n : {v : Int | v > 0}) : Int =
+  let a = same(x) in
+  if a == a then 100 / n else 200 / n
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(int(7))) in
+  let io = print(io, int_to_string(head(Cons(3, Nil)))) in
+  let io = print(io, int_to_string(float(1.5, 5))) in
+  print(io, int_to_string(float(0.0 / 0.0, 5)))

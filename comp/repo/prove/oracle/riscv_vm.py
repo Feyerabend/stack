@@ -20,10 +20,11 @@ Runtime functions handled:
   int_to_string(n: Int) → str_ptr
   float_to_string(bits) → str_ptr
   __lark_match_fail()              (halt with error message)
+  __lark_div_zero()                (halt with error message)
 """
 
 from __future__ import annotations
-import sys, os, struct
+import ctypes, sys, os, struct
 from dataclasses import dataclass
 
 
@@ -49,7 +50,7 @@ class LarkVM:
         self.pc       = 0
         self.memory   = bytearray(mem_size)
         self.running  = True
-        self.failed   = False    # set by _rt_match_fail; caller checks for exit code
+        self.failed   = False    # set by a stub that halts; caller checks for exit code
         self.heap_ptr = 0        # bump pointer; set after program load
         self._stubs: dict[int, object] = {}   # addr → handler callable
         # -- Profiling counters (read after run(); output-neutral). --
@@ -79,6 +80,7 @@ class LarkVM:
             'int_to_string':   self._rt_int_to_string,
             'float_to_string': self._rt_float_to_string,
             '__lark_match_fail': self._rt_match_fail,
+            '__lark_div_zero': self._rt_div_zero,
             '__str_concat':    self._rt_str_concat,
             '__show_float':    self._rt_show_float,
             '__float_add':     self._rt_float_add,
@@ -217,9 +219,16 @@ class LarkVM:
         self.pc = self.regs[1]
 
     def _rt_float_to_int(self) -> None:
-        """float_to_int(a0=float_bits) → a0=int"""
-        bits = self.regs[10] & 0xFFFFFFFF
-        f    = struct.unpack('f', struct.pack('I', bits))[0]
+        """float_to_int(a0=float_bits) → a0=int; halts on inf, nan, and what 32 bits cannot hold"""
+        import math
+        f = self._f32(self.regs[10])
+        why = ("not a finite number" if not math.isfinite(f) else
+               None if -2147483648.0 <= f < 2147483648.0 else "too big for an Int")
+        if why:
+            print(f"ERROR: float_to_int: {why}", file=sys.stderr)
+            self.failed  = True
+            self.running = False
+            return
         self.regs[10] = int(f) & 0xFFFFFFFF
         self.pc = self.regs[1]
 
@@ -232,7 +241,7 @@ class LarkVM:
         bits = self.regs[10] & 0xFFFFFFFF
         f    = struct.unpack('f', struct.pack('I', bits))[0]
         s = f"{f:.7g}"
-        if '.' not in s and 'e' not in s:
+        if '.' not in s and 'e' not in s and s not in ('inf', '-inf', 'nan'):
             s += '.0'
         self.regs[10] = self._alloc_string(s)
         self.pc = self.regs[1]
@@ -248,13 +257,14 @@ class LarkVM:
         return struct.unpack('f', struct.pack('I', bits & 0xFFFFFFFF))[0]
 
     def _f32_bits(self, f: float) -> int:
-        return struct.unpack('I', struct.pack('f', f))[0]
+        # as in C, a Float too big for 32 bits becomes inf
+        return struct.unpack('I', struct.pack('f', ctypes.c_float(f).value))[0]
 
     def _rt_show_float(self) -> None:
         """__show_float(a0=float32_bits) → a0=str_ptr (7 sig-fig display for float32)"""
         f = self._f32(self.regs[10])
         s = f"{f:.7g}"
-        if '.' not in s and 'e' not in s:
+        if '.' not in s and 'e' not in s and s not in ('inf', '-inf', 'nan'):
             s += '.0'
         self.regs[10] = self._alloc_string(s)
         self.pc = self.regs[1]
@@ -322,16 +332,22 @@ class LarkVM:
         self.regs[10] = self._f32_bits(result)
         self.pc = self.regs[1]
 
+    @staticmethod
+    def _round(to_int, f: float) -> float:
+        """`to_int` is floor or ceil.  As in C, a zero keeps the sign of `f`."""
+        import math
+        return math.copysign(to_int(f), f) if math.isfinite(f) else f
+
     def _rt_float_floor(self) -> None:
         """float_floor(a0=float32_bits) → a0=floor(f)_bits"""
         import math
-        self.regs[10] = self._f32_bits(math.floor(self._f32(self.regs[10])))
+        self.regs[10] = self._f32_bits(self._round(math.floor, self._f32(self.regs[10])))
         self.pc = self.regs[1]
 
     def _rt_float_ceil(self) -> None:
         """float_ceil(a0=float32_bits) → a0=ceil(f)_bits"""
         import math
-        self.regs[10] = self._f32_bits(math.ceil(self._f32(self.regs[10])))
+        self.regs[10] = self._f32_bits(self._round(math.ceil, self._f32(self.regs[10])))
         self.pc = self.regs[1]
 
     # -- string-decomposition prims (for self-hosting) --
@@ -365,9 +381,9 @@ class LarkVM:
         self.pc = self.regs[1]
 
     def _rt_float_to_bits(self) -> None:
-        """float_to_bits(a0=float32_bits) → a0=uint32.  Identity: the register
+        """float_to_bits(a0=float32_bits) → a0=int32.  Identity: the register
         already holds the IEEE-754 f32 bit pattern (that is how floats are stored
-        in this backend), which is exactly the unsigned-int reinterpretation.
+        in this backend), which is exactly the signed-int reinterpretation.
         CONTRACT: this is the identity ONLY because of the f32
         bit-pattern float repr — a boxed float or a double (f64) repr would make
         this a real reinterpret/convert, and this stub (plus every float op) would
@@ -461,6 +477,11 @@ class LarkVM:
 
     def _rt_match_fail(self) -> None:
         print("ERROR: non-exhaustive pattern match", file=sys.stderr)
+        self.failed  = True
+        self.running = False
+
+    def _rt_div_zero(self) -> None:
+        print("ERROR: division by zero", file=sys.stderr)
         self.failed  = True
         self.running = False
 

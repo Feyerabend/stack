@@ -1,0 +1,20 @@
+(* 73 (unsafe) — A CALL INSIDE A SUM PROMISES NO MORE THAN IT SAID.
+
+   `size` may return 0, so `some(size(""))` is not safe, and `step(2) - 2` divides by
+   zero although `step` never returns it. *)
+
+module CallsumUnsafe
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn step(n : Int) : {v : Int | v > 0} = if n > 0 then n else 1
+
+fn total(n : Int) : {v : Int | v >= 3} = size("ab") + 2 * step(n) + 1
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(some(size("") + 0))) in
+  let io = print(io, int_to_string(12 / step(0))) in
+  let io = print(io, int_to_string(12 / (step(2) - 2))) in
+  print(io, int_to_string(total(4)))

@@ -1,0 +1,44 @@
+(* 39 — the mutant.  Every function from `branch` on divides by zero.
+
+   The zero is given to a function that asked not to get one, after an `if`, a `match`,
+   a pair, a type variable, a constructor's field or a lambda's parameter.  The last
+   three are refused where the function goes in, not where it is called: that is the
+   last place that knows what it asks for. *)
+
+module ChosenUnsafe
+
+type Box a = | Box of a
+
+fn div(a : Int, b : {v : Int | v != 0}) : Int = a / b
+fn add(a : Int, b : Int) : Int = a + b
+fn same(x : a) : a = x
+
+fn branch(s : Int) : Int =
+  let g = if s > 0 then div(100) else add(1) in
+  g(0)
+
+fn arm(s : Int) : Int =
+  let g = match s with
+    | 0 => add(1)
+    | _ => div(20)
+  end in
+  g(0)
+
+fn pair(s : Int) : Int =
+  match (if s > 0 then (div(12), 1) else (div(24), 2)) with
+  | (g, n) => g(0) + n
+  end
+
+fn through(s : Int) : Int = same(div(s))(0)
+
+fn field(s : Int) : Int =
+  match Box(div(s)) with
+  | Box(g) => g(0)
+  end
+
+fn handed(s : Int) : Int =
+  let h = fn (g) => g(0) in
+  h(div(s))
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(branch(1) + arm(1) + pair(1) + through(1) + field(1) + handed(1)))

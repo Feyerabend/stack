@@ -1,0 +1,26 @@
+(* 44 — a function may not have a method's name, but a local variable may.
+
+   A parameter called `count` hides the method in the body where it is bound, for the type
+   checker and the machine alike.  Everywhere else `count` is the method. *)
+
+module FnNameSafe
+
+trait Count a = {
+  fn count : a -> Int
+}
+
+type Dot = | Dot
+
+impl Count for Dot = {
+  fn count(d) = 4
+}
+
+fn next(count : Int) : Int = count + 1
+
+fn self(d : Dot) : Int =
+  let n = count(d) in
+  if n == n then n else 1 / 0
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(self(Dot))) in
+  print(io, int_to_string(next(count(Dot))))

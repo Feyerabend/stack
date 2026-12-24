@@ -1,0 +1,28 @@
+(* 43 — the mutant.  Two traits, one method name, and only one of them has an impl.
+
+   Each impl keeps its own trait's promise.  But `m` is taken to be an Int, from the trait
+   declared last, and the code that runs is the other trait's, which gives NaN.  A proof
+   that `else` is never reached would be about the wrong method. *)
+
+module OneNameUnsafe
+
+trait Ratio a = {
+  fn m : a -> Float
+}
+
+trait Count a = {
+  fn m : a -> Int
+}
+
+type Dot = | Dot
+
+impl Ratio for Dot = {
+  fn m(d) = 0.0 / 0.0
+}
+
+fn self(d : Dot) : Int =
+  let n = m(d) in
+  if n == n then 1 else 100 / 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(self(Dot)))
