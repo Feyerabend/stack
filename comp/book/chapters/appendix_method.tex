@@ -1,0 +1,142 @@
+%% The Method: Differential Harnesses
+\chapter{The Method: Differential Harnesses}
+\label{app:method}
+
+Every claim in this book is checked by a program. This appendix is how to run
+them, how to read what they print, and how to tell a real regression from a run
+that only looks like one.
+
+\section{The harnesses}
+
+The first two parts test by \emph{comparison}. Each strand ships two implementations
+of the same language --- a Python oracle and the Lark port --- and a harness that
+feeds both the same inputs and demands the same answer. One harness rides on each
+compiler stage, so a disagreement is reported at the stage that caused it rather
+than at the end.
+
+In \lstinline!self/harness/! the differentials run down the pipeline: \lstinline!lex_difftest.py!
+compares token streams, \lstinline!parse_difftest.py! syntax trees, \lstinline!infer_difftest.py!
+inferred types, \lstinline!typecheck_difftest.py! the accept/reject verdict on the
+error suite, \lstinline!cek_difftest.py! the value a program evaluates to, and
+\lstinline!emit_c_difftest.py! the C the back end writes. Two more are not
+differentials but self-checks: \lstinline!bootstrap.py! compiles the compiler with
+itself and \lstinline!bootstrap_tc.py! does the same through the type checker. Each
+has a make target, and because every one runs an interpreter inside an interpreter
+they are slow; run them one at a time:
+
+\begin{lstlisting}[style=prog]
+make lextest        # token streams agree
+make infertest      # inferred types agree
+make cektest        # evaluated values agree
+make test           # all of the above, in order
+make bootstrap      # the compiler compiles itself
+\end{lstlisting}
+
+\lstinline!optimize/harness/! has the same shape one stage lower, where the
+optimizer lives. \lstinline!lower_difftest.py! checks the lowering to the
+three-address form, \lstinline!opt_difftest.py! checks that an optimized program
+computes what the un-optimized one did, \lstinline!optcompiler_difftest.py! checks
+the optimizer built by the self-hosted compiler against the one built by the oracle,
+and \lstinline!emit_tac_c_difftest.py! checks the emitted C. The optimizer's own
+question --- \emph{did meaning survive} --- is \lstinline!opt_difftest.py!'s to
+answer, input by input.
+
+Part~\ref{part:prove}'s harnesses are a different genus, and they live in
+\lstinline!prove/harness/!. A verifier does not claim two implementations agree; it
+claims something about every future run of one program, and no second implementation
+can referee that. So the method turns adversarial. Three harnesses ship:
+
+\begin{itemize}
+  \item \lstinline!prove_difftest.py! sweeps the seventy-five fixtures --- each safe
+    program beside the mutant that should fail --- and checks that the verifier's
+    verdict on every one matches the verdict pinned for it, then demonstrates that a
+    proved refinement erases and leaves the runtime untouched.
+  \item \lstinline!adversary.py! generates hostile programs on purpose, has the
+    checker rule on them, and then \emph{runs} what it claimed to prove, letting the
+    world overrule the proof. It carries independent oracles --- among them a
+    transcription of each measure into Python, computed a second way --- so that a
+    proof and its refutation come from different code.
+  \item \lstinline!solver_fuzz.py! throws random formulas at the from-scratch decision
+    procedure and checks its yes/no against a brute-force reference, so that the part
+    of the verifier nobody can eyeball is exercised where it cannot hide.
+\end{itemize}
+
+\begin{lstlisting}[style=prog]
+make prove      # the fixtures, verdict by verdict
+make adversary  # generate, prove, and run the refutation
+make solver     # fuzz decision procedure vs brute force
+\end{lstlisting}
+
+One discipline governs all three and deserves stating on its own, because it is the
+reason to believe a green count at all. It is the \emph{watched-to-fail} rule: no
+check is trusted until it has been seen to fail. After every bug the work fixed, the
+bug was re-planted and the harness watched to catch it before the fix was trusted
+again; a green that has never once gone red is a green nobody has tested. Nine false
+proofs were found over the course of Part~\ref{part:prove}, and each became a fixture
+that still fails on demand.
+
+\section{Reading the numbers}
+
+A differential prints a line of the form \lstinline!N ok / M fail / K skip!, and the
+three counts are read differently.
+
+\texttt{fail} is the only one that is ever a bug. A failure means both
+implementations finished a program and returned different answers --- a disagreement
+about meaning, which is a fact about the compiler and holds on any machine. The
+contract everywhere in this book is \texttt{0 fail}. Anything else is a defect until
+proved otherwise.
+
+\texttt{skip} is not a failure and not swept under the rug. A file is skipped when
+there is no meaningful comparison to make: the oracle itself rejects it (the error
+suite is meant to be rejected), or it is an import fragment with no \texttt{main} to
+run, or --- for the meta-circular harnesses --- this machine could not finish it
+inside the wall-clock budget. Every skip is one of those, and the baseline file lists
+which skips are which. A skip that changes its reason is worth investigating; a skip
+that is a slow file on a slow box is not.
+
+\texttt{ok} is a pair that ran and agreed. The count of \texttt{ok} can move between
+machines --- a faster box turns a timed-out skip into an \texttt{ok} --- without any
+claim about the compiler changing, because what is promised is not the size of
+\texttt{ok} but the emptiness of \texttt{fail}.
+
+\section{The baselines}
+
+Each strand pins its numbers in a \lstinline!BASELINES.md! ---
+\lstinline!self/harness/BASELINES.md! and \lstinline!optimize/harness/BASELINES.md!.
+A baseline is the count a clean run is supposed to print, and its purpose is to make
+a regression loud: if a run disagrees with the file, either the code changed or the
+harness did, and you find out which before you touch the file.
+
+The baseline draws a line its own prose insists on, because it is the line between a
+claim and a measurement. Some numbers are \emph{invariant} --- true on any machine.
+\texttt{0 fail} everywhere is one; the accept/reject verdicts of the error suite are
+another; the fixpoint's content hash is a third, because the emitted C is
+deterministic and a different box reproduces the same bytes. Other numbers are
+\emph{environment-dependent} --- the wall-clock budget, and the \texttt{ok}/\texttt{skip}
+split that falls out of it. These are budgets, not promises, and the baseline says so
+of each. A change that moves an invariant number is a regression to explain; a change
+that moves a budget number moved the box, not the compiler.
+
+\section{Reproducing the fixpoint}
+
+The self-hosting claim comes down to a single reproducible event. In
+\lstinline!self/! the compiler compiles itself:
+
+\begin{lstlisting}[style=prog]
+make bootstrap
+\end{lstlisting}
+
+\noindent and in \lstinline!optimize/! the optimizing compiler compiles itself, and
+then compiles the result, and then compiles that:
+
+\begin{lstlisting}[style=prog]
+make fixpoint
+\end{lstlisting}
+
+\noindent The three emitted C files are compared. They are identical --- the same
+content hash, \texttt{8f9596d9}, for the first stage and every stage after it: $C_1 =
+C_2 = C_3$. That equality is the fixpoint. A compiler that reproduces its own output
+byte for byte has reached the place where compiling it again changes nothing, and the
+number that proves it is a hash any reader can regenerate on their own machine and
+check against the one printed here. It is the shortest claim in the book and the one
+Chapter~\ref{ch:bootstrap} spends the longest earning.

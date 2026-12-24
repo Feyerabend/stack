@@ -1,0 +1,227 @@
+%% The Ladder, and the Fixpoint
+\chapter{The Ladder, and the Fixpoint}
+\label{ch:fixpoint}
+
+Everything so far has been preparation. Now assemble the six Lark modules into a
+single program --- a compiler, written in Lark, that reads Lark on standard input
+and writes C on standard output --- and run it on itself. Compile the output.
+Run \emph{that} on the same source. Compile the output again. If the third
+compiler emits the same C the second one did, the language has closed a
+loop that nothing outside itself is holding open.
+
+It does. The three C files are byte-identical.\index{fixpoint}\index{self-hosting}
+
+That is the sum of Part~\ref{part:selfhost}'s claim, reduced to a sentence, and the rest of this
+chapter is spent earning it back --- saying what was assembled, what a stage is,
+what the byte-identity does and does not prove, and what had to be added at the
+end to make the claim complete rather than merely true.
+
+
+\section{Assembling the compiler}
+
+The pieces are already built. The lexer of Chapter~\ref{ch:lexer}, the parser of
+Chapter~\ref{ch:parser}, and the emitter of Chapter~\ref{ch:emitter} each exist
+in Lark, each checked against its Python original and found to agree. What has
+not happened yet is to \emph{join} them --- to stack the three modules into one
+program that reads Lark on standard input and writes C on standard output, with
+no Python anywhere in the path.
+
+The joining is mechanical. The harness (\texttt{self/harness/bootstrap.py})
+takes the bodies of \texttt{self/lark/lex.lark}, \texttt{self/lark/parse.lark},
+and \texttt{self/lark/emit\_c.lark}, strips each of its \texttt{module} and
+\texttt{import} headers, and concatenates them under a single module. On top it
+adds a \texttt{main} that reads all of standard input, lexes it, parses
+it, and emits its C. The result is one file --- 1{,}858 lines of Lark, assembled
+fresh every time so it can never drift from the three modules it is made of. This
+is the compiler that will be asked to reproduce itself.
+
+The emitter drives off the syntactic tree, so the type checker of
+Chapter~\ref{ch:types} is \emph{not} in this program. It lexes, parses, and
+prints; it never infers a type. That is a real gap, and the last section of this
+chapter is about closing it. For now it is worth naming plainly: the first loop
+this book closes is a loop that trusts its input.
+
+One thing had to change to make even this much possible, and it is the one place
+in the entire self-hosting effort where the frozen reference was touched. Reading
+all of standard input at once is not something a Lark program could express ---
+the language had a way to read a line, but not a way to say ``give me everything
+until end of input.'' So a single primitive, \texttt{read\_all}\index{read\_all@\texttt{read\_all}}, was added to the
+runtime, on both sides: the Python oracle grew it, and so did the Lark runtime it
+is checked against. The oracle had been frozen on purpose --- it is the fixed
+point of reference against which every port is judged, and a reference that moves
+while you measure against it is no reference at all. Unfreezing it, even for one
+primitive, is the kind of thing to be uneasy about and to record rather than
+smooth over. It was the right call for a narrow reason: \texttt{read\_all} is not
+part of the compiler's logic, it is the compiler's \emph{mouth} --- the way the
+program gets its input at all --- and a self-hosting compiler that cannot read
+its own source in one gulp is missing a plumbing fitting, not an idea. The primitive
+was added identically on both sides, so the differential it protects still holds:
+the two implementations were changed in the same way at the same seam, and go on
+agreeing everywhere it matters.
+
+
+\section{Stage 0, 1, 2, 3}
+
+There is one distinction that makes the ladder legible, and it trips almost
+everyone the first time. A compiled program has two histories, not one: what it
+was compiled \emph{from}, and what it was compiled \emph{by}. The source it was
+compiled \emph{from} is the same at every rung of this ladder --- always the one
+assembled compiler, the 1{,}858 lines from the previous section. What changes as
+you climb is what did the compiling.
+
+Read the ladder from the ground up:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+stage & compiled \emph{by} & \\
+\midrule
+0 & the Python oracle & The reference emitter, still written in Python,
+  compiles the assembled Lark compiler to C. Link that C against the runtime and
+  you have \textbf{stage~1}: the Lark compiler, now an executable. \\
+1 & stage~1 (from the oracle) & Feed the same Lark source to stage~1. Out comes
+  \texttt{c1.c}. Link it: \textbf{stage~2}. \\
+2 & stage~2 (from stage~1) & Feed the same source again. Out comes \texttt{c2.c}.
+  Link it: \textbf{stage~3}. \\
+3 & stage~3 (from stage~2) & Feed the source a third time. Out comes
+  \texttt{c3.c}. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Stage~1 was born from Python; its C could carry some fingerprint of the oracle
+that made it. Stage~2 was born from stage~1 --- the first executable with no
+Python in its ancestry at the moment of \emph{its} making. Stage~3 was born from
+stage~2. The source never varies; only the compiler compiling it does, and after
+stage~1 that compiler is Lark all the way down.
+
+Now the test writes itself. Compare the three C files the stages emitted. If
+\texttt{c1.c}, \texttt{c2.c}, and \texttt{c3.c} are the same file, then the Lark
+compiler, run on its own source, produces a compiler that produces \emph{itself}
+--- and the Python oracle, having lifted the first rung into place, can be kicked
+away without anything falling. That is what the harness checks, and that is what
+it finds:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\texttt{c1.c} & \texttt{49a4921c53b2\ldots} \\
+\texttt{c2.c} & \texttt{49a4921c53b2\ldots} \\
+\texttt{c3.c} & \texttt{49a4921c53b2\ldots} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Three identical hashes. The fixpoint is reached at stage~1 already --- stages~2
+and~3 only confirm that it holds, that the compiler has stopped changing what it
+emits and would go on emitting the very same C for as many rungs as anyone cared
+to build. Why run the extra rung at all, when stage~1 and stage~2 agreeing would
+seem to settle it? Because stage~2 still had Python one step back in its
+ancestry, and stage~3 is the first rung compiled by a compiler that was itself
+compiled with no Python in the loop. The third rung is where the oracle's
+fingerprint, if there had been one, would have had its last chance to show. It
+does not show.
+
+
+\section{What byte-identical proves}
+
+It is worth being careful about what has and has not been shown, because
+``the compiler reproduces itself'' is the kind of sentence that sounds like it
+proves more than it does.
+
+What the byte-identity establishes is real and specific: the Lark compiler is a
+fixed point of the map from source to emitted C. Run it on its own source and it
+produces C source that, compiled and run on that same source again, produces the
+identical C. The language is expressive enough to describe its own compiler, and
+that description, executed, is stable --- it does not drift, does not slowly
+diverge from the reference, does not depend on some Python detail smuggled in
+through stage~0. Everything the compiler decides --- every temporary name, every
+line of output, every branch of every \texttt{match} --- it decides the same way
+about its own text whether the hand on the crank is Python's or its own.
+
+What it does \emph{not} establish is that the compiled \emph{binaries} are
+identical. They are not, and it is instructive to see why. The fixpoint lives in
+the C \emph{source} --- \texttt{c1.c}, \texttt{c2.c}, \texttt{c3.c} match to the
+byte. Link any of them into an executable, though, and the platform's toolchain
+stamps the result with things that have nothing to do with the program's meaning.
+On the machine this was built on, the linker writes a Mach-O binary carrying a
+freshly minted UUID and the absolute paths of the build directory; build the same
+C twice, a second apart, and the two binaries differ in those bytes while
+computing the identical function. The fixpoint is a property of what the compiler
+\emph{says}, not of the artifact the operating system happens to wrap around it.
+
+This is the territory of \emph{reproducible builds}\index{reproducible builds} --- the discipline,
+now taken seriously across the software world, of making a binary a deterministic
+function of its source, so that anyone can rebuild it and check byte-for-byte that
+a shipped artifact really came from the source it claims to. The obstacles are
+the ones just met in miniature: embedded timestamps, embedded paths, embedded
+UUIDs, hash-table orderings that vary from run to run --- meaningless differences
+that nonetheless break the comparison. Serious projects hunt them down one by one
+and stamp them out. This book does not go down that road; it stops at the C, where
+the meaning lives and where the fixpoint is genuine. Naming the line plainly ---
+source reproduces, binary does not, and here is the reason --- is worth more to a
+reader than a stronger claim that would not survive a careful look.
+
+
+\section{Closing the last gap}
+
+Return to the admission made while assembling the compiler: the program that
+closed the loop lexed, parsed, and emitted, but did not type-check. It trusted its
+input. For a compiler being run only on its own known-good source that is
+harmless, but it leaves the claim smaller than it should be. A compiler is not
+only a machine for turning good programs into C; it is also a machine for
+\emph{refusing} bad ones, and a self-hosting story that quietly drops the refusing
+half is telling half the truth. So the gap has to be closed: put the type checker
+back on the path, and show that the Lark checker rejects the same programs the
+Python checker rejects, with the same message, while still emitting byte-identical C for
+everything it accepts.
+
+Closing it means assembling a larger compiler. Where the first program stacked
+three modules, this one stacks six --- \texttt{self/lark/lex.lark},
+\texttt{self/lark/parse.lark}, \texttt{self/lark/types.lark},
+\texttt{self/lark/tast.lark}, \texttt{self/lark/infer.lark}, and
+\texttt{self/lark/emit\_c.lark} --- behind a gate. The gate runs the inference of
+Chapter~\ref{ch:types} over the parsed program first. If the program type-checks,
+its C is emitted as before; if it does not, the compiler prints
+\texttt{type error:} followed by the reason, and emits nothing. The harness for
+this stronger loop is \texttt{self/harness/bootstrap\_tc.py}, and it drives the
+same four-stage ladder --- oracle, then stage after stage of Lark --- to the same
+kind of fixpoint. It reaches one: the type-checking compiler reproduces its own
+source to the byte, just as the emit-only one did.
+
+The verdict that matters is the differential over the corpus. Run the Lark
+type-checking compiler and the Python reference side by side on the full test
+suite: 42 programs are accepted or rejected just as the oracle does them --- every
+accepted program emitting byte-identical C, and every rejected one printing the
+same \texttt{type error:} that the reference prints, for the same reason. The
+compiler now agrees with its reference not only on what good programs mean but on
+which programs are good.
+
+There is a scar on this one, and it belongs in the record because it is the kind
+of thing the earlier, smaller loop never had to face. Compiling three modules is a
+light task; compiling six --- and type-checking all of them --- is a heavy one,
+and running that heavy compiler \emph{on its own source} pushed two quiet
+inefficiencies into the open. A string-join in the emitter that looked linear was
+quadratic, recopying its growing output on every step; and a helper deep in the
+type module allocated a structure once for every node and, under the
+allocate-and-never-free arena of Chapter~\ref{ch:emitter}, that meant the memory
+climbed past twelve gigabytes before the compile could finish. Both were the
+consequences named earlier in the book arriving on schedule. Both were fixed --- a
+balanced join, a reworked allocation --- and, because this is a book about
+differential testing, both fixes were checked to be \emph{output-neutral}: the
+corpus still comes out 42 to the byte, the emitted C unchanged, the fixpoint still
+closed. The compiler was made able to survive itself without being allowed to
+change what it says.
+
+That is the loop, closed twice: once for a compiler that only emits, and once for
+a compiler that also judges. The language describes its own translation and its
+own discipline, and both descriptions, executed, reproduce themselves. Part~\ref{part:selfhost} set
+out to ask whether Lark could build itself; the answer is on the record, hash by
+identical hash. What it cannot do by these means is vouch for the \emph{compiler
+that runs the very first stage} --- the oracle, and the C compiler beneath it, are
+trusted, not proved, and no amount of self-hosting reaches back to certify the
+ground it stands on. That older worry --- who compiles the first compiler, and
+what could hide there --- is the thread the interlude picks up next, before
+Part~\ref{part:optimize} turns to a different question entirely: not whether the same meaning can
+be rebuilt, but whether it can be made \emph{faster}.
+

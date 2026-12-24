@@ -1,0 +1,291 @@
+%% What a Verifier May Not Do
+\chapter{What a Verifier May Not Do}
+\label{ch:adversary}
+
+The previous chapter ended with a tool that says \texttt{ok: N obligation(s)
+proved} and means it. This chapter is about the road to meaning it --- which ran
+through nine occasions on which the tool said it and was wrong. A false proof\index{false proof} is
+the worst object in this book: a program stamped safe that then divides by zero.
+Nearly every bug in two parts of self-hosting and optimization was caught by
+disagreement between two implementations; a false proof is a statement about the
+\emph{world}, and no second implementation is entitled to certify it. The
+methods of this chapter --- an adversary that runs what the checker proves, a
+torture suite that measures what it costs, and invariants that turn every
+shipped bug into a standing check --- exist because the differential method hit
+its ceiling here.
+
+Nine times over the life of this checker the tool printed \texttt{ok} and was
+wrong. Four were caught by hand, three by the first adversary, the eighth by an
+invariant suite built to stop trusting luck, and the ninth by that same adversary
+once it had learned to speak refined lambdas. Each is told below in its place.
+Two things about the nine are worth putting up front, because they shape
+everything that follows.
+
+The first is where they lived. Every one of the nine was in the checker's
+translation layer --- the pass that reads a program and emits the obligations ---
+and not one was in the solver that decides them. The decision procedure of the
+last chapter, the congruence closure\index{congruence closure} and the Omega test\index{Omega test}, never once proved a false
+thing put to it correctly. What failed, nine times, was the wiring that decided
+\emph{what} to put to it: the code that chooses which facts count as known and
+which claims must be earned. A sound engine fed a crooked question answers the
+crooked question soundly, and reports success.
+
+The second is that they fall into three shapes, and the shapes are the lesson.
+
+\begin{itemize}
+\item \textbf{Believing what was not established.} A \texttt{Float} handed to a
+  logic in which \texttt{x == x} is always true --- and false at run time, for the
+  NaN\index{NaN} that no float is equal to, itself included. An \texttt{if} condition the
+  checker could not translate, quietly read as \texttt{true}, so that the else
+  branch inherited \emph{false} as a premise and proved anything at all from it.
+\item \textbf{Speaking about a name that had changed hands.} A local \texttt{size}
+  shadowing\index{shadowing} the global \texttt{size} a contract was written against --- one symbol
+  in the logic, two different functions in the program, and a congruence closure
+  that cannot tell them apart because nothing told it they were two.
+\item \textbf{Never asking.} Several sites \emph{translated} a sub-expression where
+  they should have \emph{walked} it, so that a division buried in an \texttt{if}
+  condition, a comparison, a \texttt{not}, or a unary minus raised no obligation at
+  all. The output read \texttt{ok: 0 obligation(s) proved}, exit~0 --- and it had
+  been reading that, over the sieve of Chapter~\ref{ch:bootstrap}, for the entire
+  life of the checker.
+\end{itemize}
+
+\noindent
+The rules that came out of the nine arrived in the order the bugs did.
+\emph{A budget must give up in the sound direction}, so that running out of room
+is never mistaken for a proof. \emph{A hypothesis the checker cannot read must be
+dropped; a goal it cannot read must be asked anyway} --- silence about what you may
+assume is modesty, silence about what you must prove is a lie. And the one this
+chapter ends on, because it is the shape of all three above it: a checker's
+silence is a verdict, and a report must never let silence read as approval.
+
+
+\section{Run what you proved}
+
+The first four false proofs were caught by reading. Someone wrote a program that
+should have been rejected, watched the checker accept it, and went looking for
+why. Reading works, and it found real bugs, but it does not scale and it does not
+sleep, and a person who has just fixed a bug is the worst-placed reader of the
+code around it. So the fifth, sixth, and seventh were caught by a machine.
+
+The machine is \lstinline!prove/harness/adversary.py!\index{adversarial testing}\index{adversary|see{adversarial testing}}, and its idea is small enough
+to state in a sentence: generate a random program, check it, and if the checker says
+\texttt{ok}, \emph{run} it. A refinement is a claim about the world --- this divisor is never
+zero, this index is always in range --- and the world is the one court entitled to
+overrule it. Type safety could be trusted to a second implementation, because two
+compilers that disagree have found a bug between them without either being right;
+but no second implementation is entitled to certify that a division will not fault,
+because that is not a fact about the code, it is a fact about every value the code
+will ever see. Only running it settles that, and even then only for the values that
+turned up. So the adversary runs. If the checker proved a program safe and the
+program then divides by zero, the disagreement is not between two opinions --- it is
+between an opinion and an event, and the opinion loses.
+
+That three of the first seven came back from the adversary, against four found by
+hand, is the argument for building it early. It is a tireless reader that does not
+know what it is supposed to think, which is the one advantage no author of the
+checker has.
+
+\medskip
+It has a blind spot, and the blind spot names a discipline. A generator only
+produces the programs its grammar can describe, and for three revisions this one's
+grammar could not describe a lambda, though its own documentation claimed it could.
+A fuzzer\index{fuzzing} that cannot say a construction cannot test it, and will report green over
+a hole it simply never approached. The only defence is to \emph{watch it fail}:
+after any fix, and after any new check, put the bug back --- the real one, or a
+planted stand-in --- and confirm the net closes on it before restoring the code
+byte for byte. A test that has never once failed is the uncalibrated instrument\index{watched-to-fail}\index{calibration} of
+Chapter~\ref{ch:backend}, brought indoors: it reads zero whether the quantity is
+zero or the needle is stuck.
+
+
+\section{No answer at all}
+
+The adversary asks whether a proof is true. There is a second question it cannot
+ask, because it waits for an answer that may never come: not \emph{is the verdict
+right} but \emph{does a verdict arrive at all}. A checker that loops forever on a
+legal program has failed as surely as one that lies, and no assertion about its
+output will catch that, because there is no output to assert about. The tool for
+this failure is \texttt{torture.py}\index{torture testing}: programs that are hostile but legal --- deeply
+nested, absurdly large, built to strain the machine rather than fool it --- run
+against a wall clock, where the grade is not the verdict but whether the clock ran
+out.
+
+It found what a wall clock is for. Every fence inside the solver was local --- a
+depth limit here, a term-count cap there --- while the caller that drove the solver
+looped, calling it again on the next obligation with the counters reset. A budget
+that resets is not a budget; it is a speed bump, and a program with enough
+obligations sails over an unbounded number of them. The fix was to make the budget\index{budget}
+belong to the entire run, not to each call.
+
+The best of the findings was a crash that was concealing a cost. A certain input
+overflowed the stack, and the obvious repair --- raise the stack limit --- turned
+the crash into a hang. The overflow had not been the bug; it had been the mercy,
+killing a cubic algorithm early enough that nobody noticed the algorithm was cubic.
+Repairing the crash without measuring the cost underneath it would have moved the
+failure from a place the tests could see --- a traceback --- to a place they cannot:
+a program that simply takes too long, on inputs slightly larger than any the suite
+happened to try. A crash is a loud failure, and a loud failure is a gift; the
+temptation is to silence it rather than read it.
+
+
+\section{The walk nobody writes}
+
+Measuring where the time went turned up two redundant traversals, and they were
+fixed, and then came the question that separates a profile from a fix: was that all
+of them? It was not, and the profiler had to say so, because the third traversal
+appears nowhere in the source. It is \texttt{hash}.
+
+A term is a frozen record, so Python hashes it by hashing the tuple of its fields
+--- and a field of a term is, more often than not, another term. A term is a tree,
+and its hash is a walk of that tree, computed fresh on demand. Walked once, that is
+free and nobody would notice. But a congruence closure does nothing all day except
+look terms up in dictionaries: every merge, every \texttt{find}, every subterm it
+registers is a hash. An $O(n)$ hash inside an $O(n)$ loop is a quadratic, and it is
+the worst kind of quadratic --- the kind nobody wrote down, because nobody wrote the
+loop. It is not a line of code. It is the absence of a line of code, the caching
+that was never added, made visible only when the profiler reports four and a third
+million calls to \texttt{hash} on a single six-hundred-term sum, forty percent of
+the run spent re-walking trees that had not changed.
+
+Because terms are immutable and heavily shared, the fix is one cached integer per
+node: hash once, remember it, hand back the memory ever after. The rule generalises
+past this program. An immutable structure may be walked once; every walk after that
+is a bug you have not noticed yet. And it is the same rule as the cost buried in
+Chapter~\ref{ch:types} --- Algorithm~W re-applying its substitution to the entire
+environment at every node --- which is worth naming as a pattern, because both cases
+teach it. An asymptotic problem is rarely an algorithm somebody chose badly. It is
+usually an innocent line doing something reasonable in a place it is reached far
+more often than the person who wrote it ever counted.
+
+
+\section{Findings, and their ceiling}
+
+Here is the criticism that reframes everything above it. Every one of those seven
+was a \emph{finding}. A hostile program got lucky, or a careful reader got lucky, or
+a profiler got lucky. Seven times the luck held, and its holding is just what
+hides the trouble with it: a method that finds bugs by being lucky cannot tell
+``there are none left'' from ``I stopped looking.'' That is the very distinction
+this chapter has spent its whole length forcing the \emph{checker} to make about its
+budgets --- give up in the sound direction, never let running out of room read as a
+proof. To demand that of the tool and not of the people building it is a poor joke.
+
+So the rules stop being prose and become a program. \texttt{invariants.py}\index{invariant suite} runs over
+the entire corpus on every build, and each check it makes is a bug we shipped,
+generalised to its shape. \emph{Coverage}: every expression node in a checked body
+is visited once and once only --- \emph{missed} is the shape of the never-asking bug,
+\emph{revisited} is the shape of the quadratic, and one question catches both.
+\emph{Asking}: every division that is walked raises one obligation, which coverage
+alone cannot see, because there the node \emph{was} visited and the checker chose not
+to ask. \emph{Work}: the number of nodes visited is linear in program size, measured
+by counting rather than timing, so that it is a regression test and not a wall-clock
+coin flip.
+
+It found the eighth false proof within minutes, and it was the first one found on
+purpose. Fifty-eight nodes, across seven files, came back never walked, and every
+one of them was the same thing: the body of a lambda. The checker has two ways into
+an expression --- \texttt{check}, which is handed an expected type, and
+\texttt{synth}, which must work the type out for itself. \texttt{check} walks a
+lambda's body, because it has a function type to push into it and match against.
+\texttt{synth} did not; it returned an opaque type without ever looking inside, and
+an unannotated \texttt{let h = fn (a) => \ldots} goes through \texttt{synth}. So the
+body went unread, and a division inside it raised nothing:
+
+\begin{lstlisting}[style=prog]
+let h = fn (a : Int) => 100 / a in h(0)
+\end{lstlisting}
+
+\noindent reported \texttt{ok: 0 obligation(s) proved}, exit~0, and then raised a
+division by zero at run time. Zero obligations is not ``there was nothing to prove.''
+It is ``I did not look,'' printed in the words of ``there is nothing wrong.'' One of
+the fifty-eight unwalked nodes was a real division, in the file the suite calls
+\emph{torture}, unexamined for the fork's entire life. With the lambda case taught to
+walk its body, the same mutant now answers straight:
+
+\begin{lstlisting}[style=vfail]
+cannot prove: division by zero: a must be non-zero
+    goal: a /= 0
+1 of 1 obligation(s) unproved
+\end{lstlisting}
+
+\begin{takeaway}
+``Every sub-expression is walked once and once only'' is not a fact about
+expressions. It
+is a fact about every place in a program where code can hide --- and the body of a
+lambda is one of those places.
+\end{takeaway}
+
+\noindent The generator had the identical hole, in the identical shape: its own
+documentation had claimed lambdas for three revisions, and it could not emit one. A
+generator only ever finds bugs in the language it can speak; its grammar is a claim
+about which programs exist, and an unexamined claim of that kind is what this book
+has spent its length refusing to make.
+
+
+\section{The language it can speak}
+
+The aphorism paid the day it was written. Teaching the generator to speak the words
+it had been claiming --- \texttt{min} and \texttt{max} in contract position, and
+lambdas carrying real refinements --- closed the documented gap, and the closing
+caught the ninth false proof on arrival. It is the second half of the lambda story,
+one step along from the eighth. The eighth was: a body is code, so \texttt{synth}
+must walk it. The ninth is: a lambda's parameter is a contract, and a contract is
+discharged at the call.
+
+Walking the body fixed half of it. Inside \texttt{fn (k : \{v | v != 0\}) => 100 /
+k}, the parameter \texttt{k} is bound with its refinement, so the body may assume
+\texttt{k != 0} and the division proves. That is correct --- but it is only half a
+promise. The other half is that whoever calls this function must \emph{deliver} a
+non-zero \texttt{k}, and delivery happens at the call. \texttt{synth} was returning
+an opaque type for the lambda, one that carried no parameter contract at all, so the
+application had nothing to discharge:
+
+\begin{lstlisting}[style=prog]
+let g = fn (k : {v : Int | v != 0}) => 100 / k in
+g(x - x)        -- g(0): the divisor is zero, and always was
+\end{lstlisting}
+
+\noindent proved the body's obligation and asked nothing of the call, reported
+\texttt{ok: 1 obligation(s) proved}, exit~0, and divided by zero. One obligation
+proved was true and beside the point: it said the body is safe \emph{if} the
+parameter is non-zero, a promise the caller was never made to keep. The fix is that
+the lambda case in \texttt{synth} now returns a function type carrying its
+parameters' refinements, the way a top-level \texttt{fn} always had, so that the
+existing rule for applications raises the precondition where it belongs. Two
+hand-audits had walked past this; the generator found it the day it could say it:
+
+\begin{lstlisting}[style=vfail]
+cannot prove: call to g: argument 'k'
+    goal: $v /= 0
+    from: $v == (x - x)
+1 of 2 obligation(s) unproved
+\end{lstlisting}
+
+\medskip
+The generator kept going to school. Taught to speak \emph{nested measures} --- a
+tree whose depth is consumed as a divisor, a search tree with its ordering stated as
+a contract --- it began generating programs whose safety turns on facts no arithmetic
+fragment can settle by itself, which is the country Chapter~\ref{ch:measures} opens.
+It was given a third judge, too: an independent transcription of each measure into
+plain Python, so that a proof the transcription calls false is recorded as a false
+proof even when the generated program happens not to crash --- the world's verdict,
+made to speak up on the safe runs as well as the fatal ones. The limits here are
+named and kept: the nested traps bite reliably only at high volume, and the
+search-tree traps are checked against a hand-written witness rather than fuzzed under
+a planted regression. Neither is a hole in the checker; both are places the
+adversary is weaker than the thing it guards, and saying so is the discipline.
+
+\medskip
+The last false proof of the chapter is the one that never shipped, and it is here
+because a verification method earns its keep by what it is allowed to forbid. When
+the equality seam\index{equality seam} --- the gap discussed in this part's interlude --- was measured,
+the obvious repair was to route the runtime \texttt{==} through the machine's
+existing value-equality helper. The helper handles the five scalar kinds and quietly
+returns \texttt{false} for everything else, functions included. So a branch the
+checker had proved dead, sitting behind a test of one function against itself, would
+have gone live under the fix: \texttt{g == g} reads \texttt{false} for a function
+\texttt{g}, the else branch runs, and it divides by zero --- on the bench, produced by
+the repair, before anyone shipped it. The fix was declined and the seam kept as a
+documented boundary. A verification method is working when it is permitted to veto
+the fix to its own findings; the nets that guard the checker had grown teeth enough
+to bite the hand that was trying to help.

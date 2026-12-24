@@ -1,0 +1,324 @@
+%% The Parser, Written in Its Own Language
+\chapter{The Parser, Written in Its Own Language}
+\label{ch:parser}
+
+A parser\index{parser} turns a flat list of tokens into a tree. The Python version is a
+recursive-descent parser\index{recursive descent} that consumes tokens from a mutable stream. The Lark
+version cannot consume anything: it must \emph{return} what is left. That single
+change --- from ``take the next token'' to ``here is the tree, and here is the
+rest of the input'' --- reorganises the entire program, and it is worth the
+reorganisation.
+
+It is also the point at which the port stops being an exercise. The parser is a
+thousand lines of Lark, the largest single artefact so far, and the first one
+where the language could plausibly have said no. It did not. But it made two
+things awkward on the way, and one of them is a limitation we are still living
+with.
+
+
+\section{What a parser does}
+
+The lexer gave us a list. A list has no structure beyond order, and order is not
+enough: \texttt{1 + 2 * x} and \texttt{(1 + 2) * x} are the same tokens in the
+same sequence, and they are different programs. Somebody has to decide which
+grouping the flat sequence meant, and that somebody is the parser.
+
+What it produces is an \emph{abstract syntax tree}\index{abstract syntax tree}: a
+value whose shape \emph{is} the grouping. The tree for \texttt{1 + 2 * x} has a
+\texttt{+} at its root, a \texttt{1} on the left, and a \texttt{*} node on the
+right. Nothing about it is textual any more. The parentheses are gone --- not
+lost, but \emph{absorbed}, because a tree does not need them: its shape says what
+they said. That is the sense in which the tree is ``abstract''. It has dropped
+every part of the source that existed only to help a reader recover the
+structure, and kept the structure.
+
+Lark's tree has about twenty kinds of node, in four families that recur for the
+rest of the book:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{3.6cm} X@{}}
+\toprule
+\textbf{Family} & \textbf{Examples} & \textbf{What it describes} \\
+\midrule
+\texttt{Ty}   & \texttt{TName}, \texttt{TFn}, \texttt{TApply}
+              & a type, as \emph{written}: \texttt{Int}, \texttt{List(a)},
+                \texttt{Int -> Bool} \\
+\texttt{Pat}  & \texttt{PVar}, \texttt{PCon}, \texttt{PWild}
+              & a pattern, on the left of a \texttt{match} arm \\
+\texttt{Expr} & \texttt{Lit}, \texttt{Var}, \texttt{BinOp}, \texttt{If},
+                \texttt{Match}, \texttt{Let}, \texttt{Lambda}, \texttt{Apply}
+              & anything that has a value \\
+\texttt{Decl} & \texttt{FnDecl}, \texttt{LetDecl}, \texttt{TypeDecl},
+                \texttt{TraitDecl}, \texttt{ImplDecl}
+              & a top-level definition \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+and a \texttt{Program} is a module name, a list of imports, and a list of
+declarations. That is the entire language, as data.
+
+One distinction in that table earns its keep later. A \texttt{Ty} is a type
+\emph{as the programmer wrote it} --- a piece of syntax, no more meaningful in
+itself than an expression is. It is not what the type checker computes.
+Chapter~\ref{ch:types} builds a second, separate representation for
+\emph{inferred} types, and the two are not the same thing: one is what you said,
+the other is what is true. Keeping them apart is why the type checker is three
+files rather than one.
+
+Here is the tree, printed. This declaration:
+
+\begin{lstlisting}
+fn f(x : Int) : Int = 1 + 2 * x
+\end{lstlisting}
+
+\noindent
+parses to this, in the canonical form both implementations print:
+
+\begin{lstlisting}
+(FnDecl false f [] [(Param x (TName Int))] (TName Int)
+  (BinOp + (Lit (VInt 1)) (BinOp * (Lit (VInt 2)) (Var x))))
+\end{lstlisting}
+
+\noindent
+Read the last line and the parser's entire job is visible: the \texttt{*} sits
+\emph{inside} the \texttt{+}, as its right child. Nobody wrote a parenthesis. The
+grouping was inferred from precedence, and the tree is where that inference is
+recorded.
+
+
+\section{The token cursor as a value}
+
+Python's parser owns the token list and an index into it:
+
+\begin{lstlisting}[language=Python]
+def _advance(self) -> Token:
+    tok = self.tokens[self.pos]
+    if tok.kind != TK.EOF:
+        self.pos += 1
+    return tok
+
+def _expect(self, kind: TK) -> Token:
+    tok = self._peek()
+    if tok.kind != kind:
+        raise self._error(
+            f"expected {kind.name}, got {tok.kind.name}")
+    return self._advance()
+\end{lstlisting}
+
+\noindent
+Every parse function is a method, and not one of them mentions the position. They
+call \texttt{\_expect} and \texttt{\_match}, and the cursor moves somewhere off to
+the side, inside \texttt{self}. This is comfortable, and it is just the comfort
+Lark withdraws.
+
+The Lark parser cannot move a cursor, so it passes one. Every parse function in
+the file has the same shape:
+
+\begin{center}
+\texttt{List(Token) $\rightarrow$ (Node, List(Token))}
+\end{center}
+
+\noindent
+--- give me the tokens, and I will give you back a node \emph{and the tokens I did
+not use}. That signature is the parser. Once you have accepted it, the thousand
+lines write themselves; until you have accepted it, nothing works.
+
+The interesting consequence is what becomes of \texttt{\_expect}. In Python it is
+three operations --- look at the head, check its kind, step past it --- and a
+fourth if you also want the token's text. In Lark it is not a function at all. It
+is a pattern:
+
+\begin{lstlisting}
+match ts with
+| Cons(Tok(KUpper, name, _, _), rest) => ...
+  (* name and rest, in one step *)
+\end{lstlisting}
+
+\noindent
+The match tests the head's kind, binds its text to \texttt{name}, and binds the
+tail to \texttt{rest}: peek, check, extract and advance, in one construct, with
+the compiler checking that the other cases are handled. Where the Python parser
+calls a helper that mutates an index, the Lark parser takes the list apart. This
+is not a workaround for the missing cursor. It is a better spelling of what the
+cursor was for.
+
+Note also that the return type here is a genuine tuple, \texttt{(Expr,
+List(Token))}, unpacked by the caller with \texttt{match}:
+
+\begin{lstlisting}
+match pAnd(ts) with | (l, r) => pOrTail(l, r) end
+\end{lstlisting}
+
+\noindent
+The lexer could not do this --- it wrapped its two results in a named
+\texttt{Lexed} type instead --- and the reason is the limitation named in
+Chapter~\ref{ch:lexer}: \texttt{let} binds one name and cannot destructure, while
+\texttt{match} can. The lexer moves its cursor at every character, and a
+\texttt{match} per character would have buried the file. The parser calls a
+sub-parser and then does something with both halves, so one \texttt{match} per
+call was the cost anyway. The same missing feature produces two different idioms,
+because the code around it has different shapes --- which is worth noticing in
+general: a restriction does not have a workaround, it has one workaround per
+context.
+
+What the value-cursor buys, beyond tidiness, is that \textbf{there is no hidden
+state to get wrong}. A Python parse function that returns without consuming
+anything leaves the cursor where it was, and the loop above it spins forever --- a
+bug you find by hanging, not by failing. In Lark, the tokens a function did not
+consume \emph{are} its return value. Forgetting to advance is not a subtle slip;
+it is returning the wrong thing, and the next function is handed input that
+visibly still contains the token you thought you had eaten. Backtracking, which
+in Python means saving and restoring \texttt{self.pos}, is likewise free: the old
+token list is still a value, still in scope, still valid. You do not restore a
+cursor. You use the one you already had.\index{backtracking}
+
+
+\section{Precedence without mutation}
+
+Precedence\index{operator precedence} is where recursive descent earns its name \cite{nystrom2021crafting}.
+Lark's ladder is the usual one --- \texttt{or} binds loosest, then \texttt{and},
+then comparison, then \texttt{+} and \texttt{-}, then \texttt{*} and \texttt{/},
+then unary minus, then application --- and the classical implementation is one
+function per level, each calling the level below it and then looping:
+
+\begin{lstlisting}[language=Python]
+def _parse_add(self) -> Expr:
+    left = self._parse_mul()
+    while self._at(TK.PLUS, TK.MINUS):
+        op = self._advance().text
+        left = BinOp(op, left, self._parse_mul())
+    return left
+\end{lstlisting}
+
+\noindent
+That \texttt{while} is doing two things at once, and they are worth prising
+apart. It loops, and it \emph{accumulates}: \texttt{left} is rebuilt on every
+turn, each time becoming the left child of the node that replaces it. The
+accumulation is what makes \texttt{a - b - c} parse as \texttt{(a - b) - c} rather
+than \texttt{a - (b - c)}. Left-associativity\index{associativity} lives in that one rebinding, and it
+is easy to miss, because it looks like an assignment.
+
+Lark has no \texttt{while} and no assignment, so it cannot hide the accumulator.
+It has to name it --- and once named, it is a parameter:
+
+\begin{lstlisting}
+fn pAdd(ts : List(Token)) : (Expr, List(Token)) =
+  match pMul(ts) with | (l, r) => pAddTail(l, r) end
+
+fn pAddTail(left : Expr, ts : List(Token))
+    : (Expr, List(Token)) =
+  match ts with
+  | Cons(Tok(KPlus, _, _, _), r) =>
+    match pMul(r) with
+    | (rhs, r2) => pAddTail(BinOp("+", left, rhs), r2)
+    end
+  | Cons(Tok(KMinus, _, _, _), r) =>
+    match pMul(r) with
+    | (rhs, r2) => pAddTail(BinOp("-", left, rhs), r2)
+    end
+  | _ => (left, ts)
+  end
+\end{lstlisting}
+
+\noindent
+Every rung of the ladder is such a pair: \texttt{pOr}/\texttt{pOrTail},
+\texttt{pAnd}/\texttt{pAndTail}, \texttt{pCompare}/\texttt{pCompareTail},
+\texttt{pAdd}/\texttt{pAddTail}, \texttt{pMul}/\texttt{pMulTail}. The
+\texttt{while} became a tail call; the loop variable became the first argument of
+the function it calls.
+
+Look at what that does to associativity. In the Python it is a side effect of
+rebinding a local. In the Lark it is written on the page:
+\texttt{pAddTail(BinOp("+", left, rhs), r2)} says, in one expression, \emph{the
+tree so far becomes the left child of the new node, and that becomes the tree so
+far}. Right-associativity would be a different expression, not a different loop.
+The functional version is not shorter, and nobody should pretend it is. It is
+more explicit --- and in a compiler that is usually the trade you want, because
+what you got wrong is nearly always what you left implicit.
+
+There is no level counter, and this is the part people expect to be hard: if you
+cannot mutate a ``current precedence'' variable, how do you climb? The answer is
+that you never wanted one. \textbf{The call chain is the precedence table.}
+\texttt{pOr} calls \texttt{pAnd} calls \texttt{pCompare} calls \texttt{pAdd} calls
+\texttt{pMul}; the ladder is the stack, fixed at compile time, in the source,
+where a reader can see it. A numeric precedence table is what you write when you
+need the levels to be \emph{data} --- a language with user-defined operators needs
+just that. Lark's operators are fixed, so Lark's levels are functions, and a
+mutable counter would have been the worse program in Python too.
+
+One place the affine checker does have to be argued with. Look again at
+\texttt{pCompareTail}: \texttt{left} is used in the \texttt{==} arm, and in the
+\texttt{!=} arm, and in the \texttt{<} arm --- six arms, six uses, and only one of
+them can ever run. By the rule from Chapter~\ref{ch:lexer}, that is six uses of a
+value permitted one. So every AST type in the file carries \texttt{impl Copy},
+and the objection lapses. The instance is legitimate --- a syntax tree is a value,
+not a resource; nothing is freed by dropping one --- but this is the first point
+in the port where \texttt{Copy} is written not because the type is trivially
+copyable, but because \emph{the checker would otherwise reject correct code}.
+That is a wart collecting rent, and it will not be the last time.
+
+
+\section{The test that matters}
+
+\texttt{make parsetest} runs \texttt{self/oracle/parser.py} and
+\texttt{self/lark/parse.lark} over every program in the corpus, serialises both
+trees into the S-expression you saw above, and diffs them. The pinned result:
+
+\begin{center}
+\texttt{parsetest}: \textbf{52 ok, 0 fail, 0 skip}
+\end{center}
+
+\noindent
+The corpus, as always, includes the compiler's own source --- so
+\texttt{parse.lark} parses \texttt{parse.lark}, and the tree it builds is compared,
+node for node, against the tree Python builds from the same file. A thousand-line
+parser, written in the language it parses, agreeing with its own reference
+implementation about its own text.
+
+That is a satisfying sentence, and it deserves care, because the temptation is to
+hear more in it than it says.
+
+It does not prove the parser correct. The self-parse is a test with one input ---
+a large and structurally rich input, which is why it finds bugs, but one input,
+with fifty-one more around it. Nothing here rules out a construct that nobody in
+the corpus happens to write.
+
+It does not prove the grammar right, either. Both parsers could accept a grouping
+the language was never meant to have, and they would agree perfectly while doing
+it. A differential compares implementations. It has no access to intentions, and
+it never will.
+
+What it does establish is narrower than either, and it is not nothing: across
+fifty-two real programs, one of them a thousand lines long, \emph{two
+independently written recursive-descent parsers make every grouping decision
+identically}. Every precedence, every associativity, every place where a
+construct could have ended one token earlier or later. Those are the decisions
+parsers get wrong, and they are just the decisions an ordinary test suite ---
+which checks the trees its author thought to check --- covers worst.
+
+One asymmetry I would rather name than let a reader discover. The Python parser,
+given a malformed program, raises a \texttt{ParseError} with a line and a column.
+The Lark parser cannot: the port has no exceptions, and its match arms end in a
+fallback that returns a placeholder node. On the corpus, which is valid Lark,
+those arms never fire, and the two parsers agree because both are walking the
+happy path. So \texttt{parsetest} tests \emph{acceptance, and nothing else}. The
+error behaviour of the port is untested, because the port has almost no error
+behaviour to test. That is a real gap, it is the method's, not the language's,
+and it is one reason the type checker in Chapter~\ref{ch:types} takes a different
+route --- there, failure is a \emph{value}, a \texttt{Result}, and the differential
+covers the rejections too.
+
+Finally, something the port turned up that no amount of reading would have. The
+parser \texttt{import}s the lexer --- that is what a module system is for --- and
+the harness does not use the import. It \emph{concatenates} the two files and
+type-checks them as one module instead. The reason is a hole in the frozen
+implementation: the import path re-checks an imported module without the pass
+that pre-registers mutually recursive functions, so \texttt{lex.lark}'s forward
+references fail to resolve when it is imported, though the same file type-checks
+perfectly on its own. A module that compiles alone and breaks when imported is a
+bug in the language, and it was found not by testing the language but by trying
+to build something out of it. The workaround costs one line in a harness. The
+finding is that the port has become the most demanding user the toolchain has
+ever had --- and we are three chapters in.

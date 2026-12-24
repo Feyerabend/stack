@@ -1,0 +1,460 @@
+% =============================================================
+%  references.bib — The Language Stack: From Silicon to Semantics
+% =============================================================
+
+% ---- Compiler textbooks ----
+
+@book{aho2006compilers,
+  author    = {Aho, Alfred V. and Lam, Monica S. and Sethi, Ravi and Ullman, Jeffrey D.},
+  title     = {Compilers: Principles, Techniques, and Tools},
+  edition   = {2nd},
+  year      = {2006},
+  publisher = {Addison-Wesley},
+  note      = {The Dragon Book}
+}
+
+@book{appel1998modern,
+  author    = {Appel, Andrew W.},
+  title     = {Modern Compiler Implementation in {ML}},
+  year      = {1998},
+  publisher = {Cambridge University Press}
+}
+
+@book{nystrom2021crafting,
+  author    = {Nystrom, Robert},
+  title     = {Crafting Interpreters},
+  year      = {2021},
+  publisher = {Genever Benning},
+  note      = {Also freely available at \url{https://craftinginterpreters.com}}
+}
+
+@book{cooper2022engineering,
+  author    = {Cooper, Keith D. and Torczon, Linda},
+  title     = {Engineering a Compiler},
+  edition   = {3rd},
+  year      = {2022},
+  publisher = {Morgan Kaufmann}
+}
+
+% ---- Type theory and language design ----
+
+@inproceedings{tov2011practical,
+  author    = {Tov, Jesse A. and Pucella, Riccardo},
+  title     = {Practical Affine Types},
+  booktitle = {Proceedings of the 38th Annual {ACM} {SIGPLAN-SIGACT} Symposium
+               on Principles of Programming Languages ({POPL})},
+  year      = {2011},
+  pages     = {447--458},
+  publisher = {ACM}
+}
+
+@article{milner1978theory,
+  author  = {Milner, Robin},
+  title   = {A Theory of Type Polymorphism in Programming},
+  journal = {Journal of Computer and System Sciences},
+  volume  = {17},
+  number  = {3},
+  pages   = {348--375},
+  year    = {1978}
+}
+
+@book{pierce2002types,
+  author    = {Pierce, Benjamin C.},
+  title     = {Types and Programming Languages},
+  year      = {2002},
+  publisher = {MIT Press}
+}
+
+% ---- Abstract machines ----
+
+@article{landin1964mechanical,
+  author  = {Landin, Peter J.},
+  title   = {The Mechanical Evaluation of Expressions},
+  journal = {The Computer Journal},
+  volume  = {6},
+  number  = {4},
+  pages   = {308--320},
+  year    = {1964},
+  note    = {Introduces the SECD machine}
+}
+
+@inproceedings{felleisen1987calculus,
+  author    = {Felleisen, Matthias and Friedman, Daniel P.},
+  title     = {A Calculus for Assignments in Higher-Order Languages},
+  booktitle = {Proceedings of the 14th {ACM} {SIGACT-SIGPLAN} Symposium
+               on Principles of Programming Languages ({POPL})},
+  year      = {1987},
+  pages     = {314--325},
+  publisher = {ACM},
+  note      = {Origin of the CEK machine architecture}
+}
+
+% ---- Hardware and instruction sets ----
+
+@techreport{waterman2019riscv,
+  author      = {Waterman, Andrew and Asanovi\'{c}, Krste},
+  title       = {The {RISC-V} Instruction Set Manual, Volume {I}: Unprivileged {ISA}},
+  institution = {RISC-V Foundation},
+  year        = {2019}
+}
+
+% ---- Ownership, resource types, and register allocation ----
+
+@article{jung2018rustbelt,
+  author  = {Jung, Ralf and Jourdan, Jacques-Henri and Krebbers, Robbert and Dreyer, Derek},
+  title   = {{RustBelt}: Securing the Foundations of the {Rust} Programming Language},
+  journal = {Proceedings of the {ACM} on Programming Languages},
+  volume  = {2},
+  number  = {{POPL}},
+  pages   = {66:1--66:34},
+  year    = {2018}
+}
+
+@inproceedings{wadler1990linear,
+  author    = {Wadler, Philip},
+  title     = {Linear Types Can Change the World!},
+  booktitle = {Programming Concepts and Methods},
+  editor    = {Broy, Manfred and Jones, Cliff B.},
+  year      = {1990},
+  publisher = {North-Holland}
+}
+
+@article{poletto1999linear,
+  author  = {Poletto, Massimiliano and Sarkar, Vivek},
+  title   = {Linear Scan Register Allocation},
+  journal = {{ACM} Transactions on Programming Languages and Systems},
+  volume  = {21},
+  number  = {5},
+  pages   = {895--913},
+  year    = {1999}
+}
+
+@book{lonnert2026code,
+  author    = {Lonnert, Set},
+  title     = {From Code to Computation: A Modern Guide to Programming and Theory},
+  year      = {2026},
+  publisher = {BoD},
+  isbn      = {9789181142464},
+  language  = {english},
+  pages     = {756}
+}
+
+@book{abelson1996sicp,
+  author    = {Abelson, Harold and Sussman, Gerald Jay and Sussman, Julie},
+  title     = {Structure and Interpretation of Computer Programs},
+  edition   = {2nd},
+  publisher = {MIT Press},
+  address   = {Cambridge, MA},
+  year      = {1996}
+}
+
+@book{barendregt1984lambda,
+  author    = {Barendregt, Henk P.},
+  title     = {The Lambda Calculus: Its Syntax and Semantics},
+  series    = {Studies in Logic and the Foundations of Mathematics},
+  volume    = {103},
+  edition   = {Revised},
+  publisher = {North-Holland},
+  address   = {Amsterdam},
+  year      = {1984}
+}
+
+@inproceedings{damas1982principal,
+  author    = {Damas, Luis and Milner, Robin},
+  title     = {Principal Type-Schemes for Functional Programs},
+  booktitle = {Proceedings of the 9th ACM SIGPLAN-SIGACT Symposium on
+               Principles of Programming Languages (POPL)},
+  pages     = {207--212},
+  year      = {1982},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@article{thompson1968regular,
+  author    = {Thompson, Ken},
+  title     = {Programming Techniques: Regular Expression Search Algorithm},
+  journal   = {Communications of the ACM},
+  volume    = {11},
+  number    = {6},
+  pages     = {419--422},
+  year      = {1968},
+  publisher = {ACM}
+}
+
+@techreport{plotkin1981structural,
+  author      = {Plotkin, Gordon D.},
+  title       = {A Structural Approach to Operational Semantics},
+  number      = {DAIMI FN-19},
+  institution = {Computer Science Department, Aarhus University},
+  year        = {1981}
+}
+
+@article{wright1994syntactic,
+  author    = {Wright, Andrew K. and Felleisen, Matthias},
+  title     = {A Syntactic Approach to Type Soundness},
+  journal   = {Information and Computation},
+  volume    = {115},
+  number    = {1},
+  pages     = {38--94},
+  year      = {1994},
+  publisher = {Elsevier}
+}
+
+@inproceedings{reynolds1972definitional,
+  author    = {Reynolds, John C.},
+  title     = {Definitional Interpreters for Higher-Order Programming Languages},
+  booktitle = {Proceedings of the ACM Annual Conference},
+  pages     = {717--740},
+  year      = {1972},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@inproceedings{chaitin1982register,
+  author    = {Chaitin, Gregory J.},
+  title     = {Register Allocation \& Spilling via Graph Coloring},
+  booktitle = {Proceedings of the SIGPLAN Symposium on Compiler Construction},
+  pages     = {98--101},
+  year      = {1982},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@book{martinlof1984itt,
+  author    = {Martin-L\"of, Per},
+  title     = {Intuitionistic Type Theory},
+  series    = {Studies in Proof Theory},
+  publisher = {Bibliopolis},
+  address   = {Naples},
+  year      = {1984},
+  note      = {Notes by Giovanni Sambin of lectures given in Padua, 1980}
+}
+
+@book{nielson2007semantics,
+  author    = {Nielson, Hanne Riis and Nielson, Flemming},
+  title     = {Semantics with Applications: An Appetizer},
+  series    = {Undergraduate Topics in Computer Science},
+  publisher = {Springer},
+  address   = {London},
+  year      = {2007}
+}
+
+@book{patterson2017riscv,
+  author    = {Patterson, David A. and Waterman, Andrew},
+  title     = {The RISC-V Reader: An Open Architecture Atlas},
+  edition   = {1st},
+  publisher = {Strawberry Canyon},
+  address   = {Berkeley, CA},
+  year      = {2017}
+}
+
+@incollection{howard1980formulae,
+  author    = {Howard, William A.},
+  title     = {The Formulae-as-Types Notion of Construction},
+  booktitle = {To H. B. Curry: Essays on Combinatory Logic, Lambda Calculus
+               and Formalism},
+  editor    = {Seldin, J. P. and Hindley, J. R.},
+  pages     = {479--490},
+  publisher = {Academic Press},
+  address   = {London},
+  year      = {1980},
+  note      = {Original manuscript circulated 1969}
+}
+
+@article{wadler2015propositions,
+  author    = {Wadler, Philip},
+  title     = {Propositions as Types},
+  journal   = {Communications of the ACM},
+  volume    = {58},
+  number    = {12},
+  pages     = {75--84},
+  year      = {2015},
+  publisher = {ACM}
+}
+
+@inproceedings{kildall1973unified,
+  author    = {Kildall, Gary A.},
+  title     = {A Unified Approach to Global Program Optimization},
+  booktitle = {Proceedings of the 1st Annual ACM SIGACT-SIGPLAN Symposium on
+               Principles of Programming Languages (POPL)},
+  pages     = {194--206},
+  year      = {1973},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@article{hindley1969principal,
+  author    = {Hindley, Roger},
+  title     = {The Principal Type-Scheme of an Object in Combinatory Logic},
+  journal   = {Transactions of the American Mathematical Society},
+  volume    = {146},
+  pages     = {29--60},
+  year      = {1969},
+  publisher = {American Mathematical Society}
+}
+
+@inproceedings{berger1991inverse,
+  author    = {Berger, Ulrich and Schwichtenberg, Helmut},
+  title     = {An Inverse of the Evaluation Functional for Typed
+               {$\lambda$}-calculus},
+  booktitle = {Proceedings of the 6th Annual IEEE Symposium on Logic in
+               Computer Science (LICS)},
+  pages     = {203--211},
+  year      = {1991},
+  publisher = {IEEE}
+}
+
+@inproceedings{ager2003functional,
+  author    = {Ager, Mads Sig and Biernacki, Dariusz and Danvy, Olivier
+               and Midtgaard, Jan},
+  title     = {A Functional Correspondence between Evaluators and Abstract
+               Machines},
+  booktitle = {Proceedings of the 5th ACM SIGPLAN International Conference on
+               Principles and Practice of Declarative Programming (PPDP)},
+  pages     = {8--19},
+  year      = {2003},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+@article{mckeeman1998differential,
+  author    = {McKeeman, William M.},
+  title     = {Differential Testing for Software},
+  journal   = {Digital Technical Journal},
+  volume    = {10},
+  number    = {1},
+  pages     = {100--107},
+  year      = {1998}
+}
+
+@inproceedings{palka2011testing,
+  author    = {Pa{\l}ka, Micha{\l} H. and Claessen, Koen and Russo,
+               Alejandro and Hughes, John},
+  title     = {Testing an Optimising Compiler by Generating Random Lambda
+               Terms},
+  booktitle = {Proceedings of the 6th International Workshop on Automation
+               of Software Test (AST)},
+  pages     = {91--97},
+  year      = {2011},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@inproceedings{claessen2000quickcheck,
+  author    = {Claessen, Koen and Hughes, John},
+  title     = {{QuickCheck}: A Lightweight Tool for Random Testing of
+               {Haskell} Programs},
+  booktitle = {Proceedings of the 5th ACM SIGPLAN International Conference
+               on Functional Programming (ICFP)},
+  pages     = {268--279},
+  year      = {2000},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@inproceedings{yang2011csmith,
+  author    = {Yang, Xuejun and Chen, Yang and Eide, Eric and Regehr, John},
+  title     = {Finding and Understanding Bugs in {C} Compilers},
+  booktitle = {Proceedings of the 32nd ACM SIGPLAN Conference on Programming
+               Language Design and Implementation (PLDI)},
+  pages     = {283--294},
+  year      = {2011},
+  publisher = {ACM},
+  address   = {New York, NY}
+}
+
+@article{maranget2007warnings,
+  author    = {Maranget, Luc},
+  title     = {Warnings for Pattern Matching},
+  journal   = {Journal of Functional Programming},
+  volume    = {17},
+  number    = {3},
+  pages     = {387--421},
+  year      = {2007}
+}
+
+@inproceedings{pnueli1998translation,
+  author    = {Pnueli, Amir and Siegel, Michael and Singerman, Eli},
+  title     = {Translation Validation},
+  booktitle = {Proceedings of the 4th International Conference on Tools and
+               Algorithms for the Construction and Analysis of Systems
+               (TACAS)},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {1384},
+  pages     = {151--166},
+  year      = {1998},
+  publisher = {Springer}
+}
+
+@inproceedings{serebryany2012asan,
+  author    = {Serebryany, Konstantin and Bruening, Derek and Potapenko,
+               Alexander and Vyukov, Dmitriy},
+  title     = {{AddressSanitizer}: A Fast Address Sanity Checker},
+  booktitle = {Proceedings of the 2012 USENIX Annual Technical Conference},
+  pages     = {309--318},
+  year      = {2012},
+  publisher = {USENIX Association}
+}
+
+@article{thompson1984trust,
+  author    = {Thompson, Ken},
+  title     = {Reflections on Trusting Trust},
+  journal   = {Communications of the ACM},
+  volume    = {27},
+  number    = {8},
+  pages     = {761--763},
+  year      = {1984}
+}
+
+@incollection{mcbride2016nuttin,
+  author    = {McBride, Conor},
+  title     = {I Got Plenty o' Nuttin'},
+  booktitle = {A List of Successes That Can Change the World: Essays
+               Dedicated to Philip Wadler},
+  series    = {Lecture Notes in Computer Science},
+  volume    = {9600},
+  pages     = {207--233},
+  year      = {2016},
+  publisher = {Springer}
+}
+
+@inproceedings{atkey2018quantitative,
+  author    = {Atkey, Robert},
+  title     = {The Syntax and Semantics of Quantitative Type Theory},
+  booktitle = {Proceedings of the 33rd Annual ACM/IEEE Symposium on Logic
+               in Computer Science (LICS)},
+  pages     = {56--65},
+  year      = {2018},
+  publisher = {ACM}
+}
+
+@incollection{pollack1998believe,
+  author    = {Pollack, Robert},
+  title     = {How to Believe a Machine-Checked Proof},
+  booktitle = {Twenty-Five Years of Constructive Type Theory},
+  pages     = {205--220},
+  year      = {1998},
+  publisher = {Oxford University Press}
+}
+
+@article{demillo1978hints,
+  author    = {DeMillo, Richard A. and Lipton, Richard J. and Sayward,
+               Frederick G.},
+  title     = {Hints on Test Data Selection: Help for the Practicing
+               Programmer},
+  journal   = {Computer},
+  volume    = {11},
+  number    = {4},
+  pages     = {34--41},
+  year      = {1978}
+}
+
+@inproceedings{necula2000translation,
+  author    = {Necula, George C.},
+  title     = {Translation Validation for an Optimizing Compiler},
+  booktitle = {Proceedings of the ACM SIGPLAN 2000 Conference on Programming
+               Language Design and Implementation (PLDI)},
+  pages     = {83--94},
+  year      = {2000},
+  publisher = {ACM},
+  address   = {New York, NY}
+}

@@ -1,0 +1,183 @@
+%% A Proof Checker in C
+\chapter{A Proof Checker in C}
+\label{ch:checker}
+
+A proof, to be worth anything, must be checked by something small enough to
+trust. This chapter presents that something: about four thousand lines of C that
+implement Martin-L\"of type theory\index{Martin-Löf type theory} --- a system in which a program and a proof are
+the same object, and running the program and verifying the proof are the same
+act.
+
+The claim of the last chapter was that a weak logic buys you automation: the
+refinement checker proves what it can and never asks you for a proof. This
+chapter is the other end of that trade. Here the logic is as strong as
+mathematics, the machine no longer finds the proofs, and a program arrives with
+its proof already attached. What follows is not a course in type theory ---
+that would swallow the book. It is the smallest tour that lets
+Chapter~\ref{ch:metatheory} say what it needs to: what the identification
+between programs and proofs is, what makes a type \emph{dependent}, how little
+code the trusted base actually is, and which of its machinery this book leaves
+unused. The checker itself lives in \lstinline!prove/lcore/!\index{lcore}, and the reader who
+wants all of it should read it there.
+
+
+\section{Propositions as types}
+
+Start with a coincidence that turns out not to be one. A function that takes an
+\texttt{A} and returns a \texttt{B} is, read one way, a program: feed it a value
+of type \texttt{A} and out comes a value of type \texttt{B}. Read another way, it
+is a procedure that turns any \emph{proof} of \texttt{A} into a proof of
+\texttt{B} --- which is what it means to say \emph{A implies B}. The two readings
+are the same function. A type is a proposition; a value of that type is a proof
+of it; and the arrow that has meant ``function from\ldots to'' since
+Chapter~\ref{ch:types} is also the word \emph{implies}.
+
+Follow the coincidence outward and the vocabulary of logic reappears as
+ordinary data. A pair --- a value of \texttt{A} \emph{and} a value of \texttt{B}
+--- is a proof of \emph{A and B}; you cannot build the pair without building both
+halves. A tagged union --- a value that is \emph{either} an \texttt{A} or a
+\texttt{B} --- is a proof of \emph{A or B}; to have one you must have supplied a
+side. The type with no values at all is \emph{falsehood}: a proof of it cannot
+exist, and the function that would turn one into anything you like is the old
+logical move \emph{from a contradiction, anything follows}. The checker spells
+each of these out under its own name --- the pair type, the sum type, the empty
+type with its \texttt{abort} --- so that a proof is never a separate artifact
+stapled to the code. The proof \emph{is} the code, and to check the proof is to
+type-check the program. Nothing extra runs; nothing extra is trusted.
+
+This is what dependent-type people mean by \emph{propositions as types}\index{propositions as types}\index{Curry--Howard correspondence|see{propositions as types}}, and it
+is the hinge the rest of the chapter turns on. A logic and a programming
+language, held far enough apart to look unrelated, turn out to be one thing
+described in two dialects. The checker is the place where the two dialects are
+made to agree, symbol for symbol.
+
+
+\section{Dependent types}
+
+The previous book stopped one step short of here, and the step is worth naming,
+because it is the difference that matters. In an ordinary type system a type is fixed
+before any value flows through it. \texttt{Int} is \texttt{Int}; the type of a
+function is settled without knowing which integer you will pass. The type cannot
+mention the value, because when the type is written the value is not yet there.
+
+A dependent type removes that wall: a type is allowed to \emph{mention a value}.
+The clearest case is a function whose result type depends on its argument. Write
+the identity function that works for every type at once,
+
+\begin{lstlisting}[style=prog]
+id : Pi(A : Type). A -> A
+\end{lstlisting}
+
+\noindent and read the \texttt{Pi}\index{Pi type} as \emph{for all}: for all types \texttt{A},
+a function from \texttt{A} to \texttt{A}. The first argument is a \emph{type},
+\texttt{A}, and the type of everything after it --- the \texttt{A -> A} ---
+mentions the value that \texttt{A} just bound. The ordinary arrow \texttt{A -> B}
+is only the special case of \texttt{Pi} where the result forgot to look at the
+argument. Its dual, the dependent pair \texttt{Sigma}\index{Sigma type}, is a value together with
+another value whose type depends on the first --- \emph{there exists an \texttt{A}
+such that\ldots} --- and between them \texttt{Pi} and \texttt{Sigma} carry
+\emph{for all} and \emph{there exists}, the two quantifiers a first logic course
+spends a term on, now just two type formers a program is built from.
+
+There is a cost, and it is the reason the previous book stopped. Once a type may
+contain a value, deciding whether two types are equal may require \emph{running}
+the values inside them --- to see that \texttt{A -> A} at \texttt{A := Nat} is the
+same type as \texttt{Nat -> Nat}, you evaluate. Type-checking now has a
+program buried in it, and the checker has to be able to compute. That is why the
+next section is half about an evaluator.
+
+
+\section{The checker, read}
+
+The trusted base is smaller than its power suggests, and its smallness is the
+point --- a proof is only as trustworthy as the thing that checked it, so the
+checker is written to be \emph{read}. Three functions carry the weight, and their
+signatures are the shape of it entire:
+
+\begin{lstlisting}
+infer(ctx, term)        -> type, or failure
+check(ctx, term, type)  -> yes / no
+conv (u, v)             -> are these two the same type?
+\end{lstlisting}
+
+\noindent The checker is \emph{bidirectional}\index{bidirectional type checking}, which is a plain idea. Some terms
+announce their own type and some need to be told it. A variable, a function
+applied to an argument, a term with an explicit annotation --- these
+\texttt{infer}: you can read their type off directly. A bare function, with no
+annotation, cannot --- there is nothing to say what its argument type should be
+--- so it \texttt{check}s: handed an expected \texttt{Pi} type from above, it
+takes the domain from that type and walks into the body. Everything that cannot
+be checked directly falls through one door: infer a type for it, then ask
+\texttt{conv} whether the inferred type matches the expected one. Two functions
+and a notion of equality --- that is the checker.
+
+The notion of equality is where the evaluator promised earlier comes in.
+\texttt{conv} does not compare terms as text; \texttt{Nat -> Nat} and
+\texttt{(Pi A. A -> A) applied to Nat} are the same type though they are written
+nothing alike. It compares them by \emph{normalising} both --- evaluating each to
+a canonical value and seeing whether the values agree. The technique is
+\emph{normalisation by evaluation}\index{normalisation by evaluation}: a term is evaluated into a semantic value, and
+a value is \emph{quoted} back into a canonical term. Syntax carries variables as
+de~Bruijn \emph{indices}\index{de Bruijn index} (count binders inward from the use); the semantic domain
+carries them as \emph{levels} (count outward from the root), and the two constructions
+in \texttt{term.h} that everything else stands on --- \texttt{Term} and
+\texttt{Val} --- are that split made concrete. When evaluation reaches a variable
+whose value is not yet known, it produces a \emph{neutral} value\index{neutral value}: a stuck
+computation, a head with a queue of eliminators waiting for it, which is how the
+checker computes underneath a binder without ever guessing what the bound
+variable will be.
+
+The typing rules themselves are one \texttt{switch} in \texttt{check.c}, one arm
+per term form, each arm a near-transcription of a rule you could write on a
+blackboard. The arm for application checks that the function has a \texttt{Pi}
+type and that the argument fits its domain, then substitutes the argument into the
+codomain. The arm for a pair checks each side against its half of a
+\texttt{Sigma}. The arm for the identity eliminator is longer, and the arms for
+the inductive families longer still, but none of them is deep --- they are careful,
+not clever. You can read the trusted kernel\index{trusted kernel} --- terms, the evaluator, the type
+checker --- in an afternoon, and the point of keeping it to a few thousand lines
+of plain C is that an afternoon is a price a doubter can actually pay. Around
+that kernel sits a parser, an elaborator that fills in the arguments a human would
+rather leave implicit, and a small read-eval-print loop; those make the checker
+usable but are not where the trust lives. The trust lives in the switch.
+
+Two arms are worth flagging because they are deliberately \emph{not} careful:
+the general fixpoint and context weakening are marked in the source as
+\emph{trusted}. They are escape hatches --- a fixpoint that the kernel accepts
+without checking that it terminates, a weakening step taken as given --- added
+because the metatheory of Chapter~\ref{ch:metatheory} needs them and proving them
+from scratch would cost more than the book can spend. A checker you trust is a
+checker whose trusted parts are labelled, and these are labelled. Naming them here
+is the same discipline the refinement chapter used when it admitted the checker
+does not read a divisor's value: the worth of the tool is in the honesty of its
+boundary.
+
+
+\section{Why HoTT is here}
+
+The checker carries more than this book uses, and the surplus has a name:
+\emph{homotopy type theory}\index{homotopy type theory}\index{HoTT|see{homotopy type theory}}. Alongside the machinery already met, the source
+implements identity types\index{identity type} and their eliminator, the univalence axiom\index{univalence axiom}, function
+extensionality\index{function extensionality}, propositional truncation\index{propositional truncation}, and even the circle --- a type with a
+point and a non-trivial loop back to it, the smallest space that is not
+contractible. These are the tools of a research programme that treats types as
+spaces and proofs of equality as paths, and the checker is, among other things, a
+laboratory for teaching it.
+
+This book uses a fraction of that. The soundness proof of
+Chapter~\ref{ch:metatheory} leans on identity types and their eliminator, on the
+recursors for numbers and booleans, and on inductive families with the universe
+polymorphism and implicit arguments that make them bearable to write --- and it
+never once needs univalence, never needs the circle, never needs a higher
+inductive type. The heavy homotopy machinery sits in the checker unused by us,
+present because the checker was built to reach further than this book walks.
+
+It would be easy to leave that unsaid and let the apparatus imply that the proof
+to come uses all of it. It does not, and saying so costs nothing worth keeping. A
+trusted base earns trust by being legible, and part of legibility is a candid
+inventory --- here is everything the checker can do, here is the small corner of
+it this book actually stands on. The corner is enough. What the machine can
+promise about a Lark program, it promises through the handful of rules named
+above; the rest of the checker is a door left open onto mathematics this book
+declines to walk through, and it is worth knowing the door is there and worth
+knowing we do not use it.

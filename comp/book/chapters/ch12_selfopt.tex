@@ -1,0 +1,127 @@
+%% The Optimizer Optimizes Itself
+\chapter{The Optimizer Optimizes Itself}
+\label{ch:selfopt}
+
+Part~\ref{part:selfhost} ended with a compiler that could compile itself.
+Part~\ref{part:optimize} ends with a
+harder claim: an \emph{optimizing} compiler, written in Lark, that optimizes its
+own source code --- and produces, from the optimized version of itself, the same
+code the unoptimized version produced. Same meaning, faster machine. That is
+the promise of optimization entire, and here it is tested against the most
+demanding input available: the optimizer.
+
+
+\section{Two claims, not one}
+
+It is easy to say ``the optimizing compiler works,'' and the sentence hides two
+different promises that are worth pulling apart, because they are tested
+differently and they fail differently.
+
+The first is about \emph{meaning}. The optimizer was written twice --- once in
+Python, as the reference of Chapters~\ref{ch:ir} through~\ref{ch:passes}, and once
+in Lark, as the port that ships. The first claim is that the two agree: the
+Lark-written optimizer, run over a program, produces the same code the
+Python-written optimizer does, at every optimization level. This is a claim
+about whether the port is faithful, and when it fails it fails as a
+\emph{difference} --- a byte in the generated C where the two optimizers disagree,
+which is to say a pass that was ported subtly wrong: a constant folded one way
+here and another way there, a temporary spilled differently, two instructions
+emitted in the other order.
+
+The second is about \emph{scale}. It is the claim that the optimizing compiler can
+be run on its own source --- all nine of its modules --- and produce working C, and
+not merely once but as a \emph{fixpoint}: the C it emits, compiled and pointed back
+at the same source, emits the identical C again. This is a claim about whether the
+compiler \emph{runs} on the largest and least forgiving input in the building,
+itself, and when it fails it does not fail as a difference. It fails as a crash or
+a resource cliff --- the compiler loops, or it asks for more memory than the machine
+has. The first claim can be green while the second is nowhere near, because a pass
+can be perfectly faithful on every small program and still bring the machine to its
+knees when the program is the compiler.
+
+Keep them apart. The rest of the chapter is one section for each.
+
+
+\section{The first claim, green}
+
+Every differential test before this one cheated a little, and the cheat is worth
+naming. To check the Lark lexer we fed it source and compared its tokens against
+the oracle's; to check the Lark optimizer we fed it a serialised intermediate form
+the \emph{Python} pipeline had produced, ran one pass, and compared. Each module
+was checked in isolation, with the oracle standing in for every module upstream of
+it. That is a fair test of one module and a blind spot for the seams between them.
+
+The first-claim test closes the seams. It assembles all nine modules --- lexer,
+parser, type checker, the typed tree, inference, the flat-code datatype, the
+lowering, the optimizer, the C emitter --- under a single \texttt{module Selfhost},
+embeds one corpus program as a string, and runs it end to end,
+printing the C for that program at a chosen level. Nothing from Python is in the
+loop: the typed tree that inference produces is the one the lowering consumes, the
+flat code the lowering emits is the one the optimizer rewrites, and the seam that
+every earlier test had bridged with the oracle is now bridged by the compiler
+itself. Against that, the harness runs the Python reference over the same file at
+the same level, and demands the two C sources be \emph{byte-identical} --- for every
+single-file program in the corpus, at every level.
+
+They are (\texttt{optimize/harness/optcompiler\_difftest.py}). A byte-for-byte
+equality over generated C, held at every optimization level, is about as
+unforgiving as a test of an optimizer can be: there is nowhere for a faithless
+pass to hide, because a single instruction reordered or a single constant folded
+differently is a differing byte, and the diff points straight at it. That the port
+clears it at every level is the first claim, and it is the easy one --- easy to
+state, easy to check, and, because the port was built pass by pass against the
+reference, green by the time it was assembled.
+
+
+\section{The second claim, and the wall}
+
+The second claim is the one that fought back.
+
+Point the optimizing compiler at its own source --- some seven thousand lines of
+Lark --- and it emits about a megabyte and a half of C, tens of thousands of lines
+of it. Compile that C, and you have a new optimizing compiler, a native one. Run
+\emph{it} on the same source and it emits C again; run the compiler that C builds,
+once more. The three outputs are byte-identical. That is the self-application
+fixpoint\index{self-application}\index{fixpoint}: the compiler has reached a place where compiling itself changes nothing,
+because there is nothing left to change. And the optimizer earns its name on the
+way through --- pointed at its own source, it emits eighteen percent less C than the
+unoptimized build does from the same input. Same compiler, same behavior, a fifth
+less code.
+
+Getting there hit a wall, and the wall is instructive because it was not
+a bug at all. Wherever the self-compile finished, its output was correct. But at any
+optimization level above zero, it did not finish --- it consumed twelve gigabytes of
+memory in about two seconds and fell over, and it did so \emph{before a single
+optimization pass had run}. The cost was not in the optimizing. It was in the
+bookkeeping the optimizer does to know when to stop.
+
+An optimizer runs its passes in a loop, sweeping until a sweep changes nothing.
+To detect ``nothing changed,'' this one rendered the entire program --- all
+1.8~megabytes of flat code --- to a string, and compared that string against the
+previous sweep's string, twice per sweep. On a small program that is free. On a
+program the size of the compiler it is ruinous, because building a string by
+appending to it, in a language with no mutable buffer, copies the entire
+accumulated string on every append: the work to build a string of length $n$ is
+proportional to $n^2$, and when $n$ is a megabyte and a half the $n^2$ term is
+counted in gigabytes. The fixpoint check --- the one piece of the optimizer whose
+only job is to compare, and which produces no output at all --- was allocating more
+memory than everything else combined.
+
+The fix did not touch the passes and did not touch a byte of the output. Instead of
+rendering both programs to text and comparing the text, compare the programs
+\emph{structurally}: walk the two trees, function by function, and stop at the
+first place they differ. That is linear in the program and allocates essentially
+nothing, and it turned a twelve-gigabyte overflow into 5.6~gigabytes that runs to
+completion --- with the byte-for-byte differential of the previous section still
+green, because comparing two things is not supposed to change either of them, and
+now it doesn't.
+
+Notice the shape of what remains. 5.6~gigabytes is a workstation number. The board
+of Chapter~\ref{ch:backend} has half a megabyte. The wall was lowered, not removed
+--- the compiler can compile itself on a laptop and could not begin to on the
+microcontroller its own output runs on. And this was the \emph{second} time in the
+project that an operation which looked like appending to a list turned out to be
+copying it, at a scale where the difference is the difference between running and
+not. The first time taught nothing durable enough to prevent the second. That is
+worth an interlude of its own, and it gets one.
+

@@ -1,0 +1,448 @@
+%% Measures and Trees
+\chapter{Measures and Trees}
+\label{ch:measures}
+
+A refinement on an integer can say \texttt{v != 0}, and Chapter~\ref{ch:refinement}
+showed what that buys. But most of what a program promises is about \emph{data}:
+this list is non-empty, this tree is ordered, this index is inside this buffer.
+For the logic to hold a program to such a promise it must be able to speak about
+structure --- and the vocabulary it gets is the \emph{measure}\index{measure}: a small,
+structurally recursive function that exists for the logic's benefit and is erased
+before anything runs. This chapter is the story of teaching the checker to
+follow a measure into a tree --- first a measure with a \texttt{match} inside,
+then a search tree the program builds, and finally the hard direction, a search
+tree the program takes \emph{apart} --- and of what each step cost.
+
+\section{Ghost functions}
+
+A refinement's condition is written in a small logic, and until this chapter that
+logic knew only arithmetic and equality. It could compare two integers, and it
+could carry an opaque term like \texttt{string\_length(s)} from a guard into a call
+without ever evaluating it, as Chapter~\ref{ch:refinement} showed. What it could
+not do was look inside a list or a tree. A \emph{measure} extends its vocabulary,
+one word at a time, without extending the logic itself.
+
+A measure is a function, written beside the program, structurally recursive over a
+single argument of an algebraic type:
+
+\begin{lstlisting}[style=prog]
+measure len(xs : List(Int)) : Int =
+  match xs with
+  | Nil           => 0
+  | Cons(_, rest) => 1 + len(rest)
+  end
+\end{lstlisting}
+
+\noindent It looks like ordinary code, and it is not. A measure lives in the
+program's measure table, never among its declarations; the inference of
+Chapter~\ref{ch:types} never sees it, and neither does the machine that runs the
+program. It is \emph{ghost}\index{measure!ghost}\index{ghost function|see{measure}} --- erased along with the refinements, so that naming
+one in a contract costs nothing when the program runs. The corollary is free:
+because a measure is not part of the code, calling one from real code is an
+unbound-name error, caught by the type checker, and no rule had to be written to
+forbid it. A mention is not a use --- the same distinction the affine work turned
+on, arriving here as a fact about where the function is allowed to live.
+
+What the checker does with a measure is turn each of its equations into an axiom
+the solver may use, but only where it can see which constructor the argument was
+built with. From \texttt{len} it learns two: \texttt{len(Nil) == 0}, and
+\texttt{len(Cons(\_, rest)) == 1 + len(rest)}. Given a term whose head constructor
+is known, the matching equation fires and rewrites it; given an opaque term,
+nothing fires, and the checker stays silent rather than guess. So a contract can
+demand a non-empty list, and the demand is discharged without anyone computing a
+length:
+
+\begin{lstlisting}[style=prog]
+fn head(xs : {v : List(Int) | len(v) > 0}) : Int = ...
+
+fn main(io : IO) : IO =
+  print(io, show(head(Cons(3, Cons(4, Nil)))))
+\end{lstlisting}
+
+\vlabel{okgreen}{verdict}
+\begin{lstlisting}[style=vok]
+ok: 1 obligation(s) proved
+\end{lstlisting}
+
+\noindent The one obligation is \texttt{len(Cons(3, Cons(4, Nil))) > 0}, and it is
+discharged because the two equations unfold the count to \texttt{2} and \texttt{2 >
+0} is arithmetic the solver already owns. \texttt{len}, a running \texttt{sum}, a
+tree's \texttt{depth}: each is one word added to what a promise may say, and each
+disappears before the program runs.
+
+
+\section{A match inside a measure}
+
+The measures so far take their argument apart once. A search tree needs more. To
+speak of a tree's rightmost value --- its largest, when the tree is ordered --- you
+have to look at the shape of a \emph{child}: the maximum of a node is its own value
+when the right child is empty, and the right subtree's maximum otherwise. That is a
+\texttt{match} on a field of the thing you just matched, a match two deep\index{measure!nested match}. The
+fixtures use the length of a tree's right spine the same way, as a divisor:
+
+\begin{lstlisting}[style=prog]
+measure rdepth(t : Tree) : {v : Int | v >= 1} =
+  match t with
+  | Leaf => 1
+  | Node(l, v, r) =>
+      match r with
+      | Leaf             => 2
+      | Node(rl, rv, rr) => 1 + rdepth(r)
+      end
+  end
+\end{lstlisting}
+
+\noindent The inner match asks whether the right child is a \texttt{Leaf} --- the
+spine ends --- or a \texttt{Node} to descend into. The checker flattens the nesting
+into one equation per path through the constructors, and those equations fire at
+\emph{concrete subfields}\index{concrete-subfields firing}: the depth-two arm only where the right child is literally
+a leaf, the recursive arm only where it is literally a node. Given
+\texttt{rdepth(t)} for an opaque \texttt{t}, nothing fires --- the same sound silence
+a flat measure keeps at an opaque argument. A standing invariant pins the
+flattening, so the arms the checker fires can never drift from the definition it
+read.
+
+Two things earn their keep, one per direction. A measure may carry a declared
+result\index{measure!declared result}, the way a function carries a contract: \texttt{rdepth} promises \texttt{\{v
+| v >= 1\}}, and the checker proves it one arm at a time, the nested arm by an
+induction that has to reach a concrete-subfield target. That promise is what lets a
+consumer divide by a depth it cannot see --- a function taking an opaque tree and a
+\texttt{d} tied to that tree's depth may write \lstinline!100 / d!, because a
+right-spine depth is at least one. Both directions hold at once:
+
+\vlabel{okgreen}{verdict}
+\begin{lstlisting}[style=vok]
+ok: 6 obligation(s) proved
+\end{lstlisting}
+
+\noindent Mutate the claim --- have a call insist that a one-node tree has depth
+zero --- and the equations, firing at the built shape, refuse it:
+
+\begin{lstlisting}[style=vfail]
+cannot prove: call to use: argument 'd'
+    goal: $v == rdepth(Node(Leaf(), 5, Leaf()))
+    from: $v == 0
+1 of 6 obligation(s) unproved
+\end{lstlisting}
+
+\begin{takeaway}
+The nested equation fires at the literal \texttt{Node(Leaf, 5, Leaf)} and computes
+its depth as \texttt{2}; the claim was \texttt{0}. A measure that fires at concrete
+structure cannot be talked into a false value for a tree it can see.
+\end{takeaway}
+
+
+\section{Building a search tree}
+
+With a two-deep match in hand, the search-tree invariant\index{binary search tree} itself is not a new
+mechanism --- it is assembly. \texttt{maxv} and \texttt{minv} are a tree's rightmost
+and leftmost values; \texttt{bst} matches both children and, at each combination,
+states the order --- the root above everything in its left subtree, below everything
+in its right, and both subtrees search trees in their own right:
+
+\begin{lstlisting}[style=prog]
+measure bst(t : Tree) : Bool =
+  match t with
+  | Leaf => true
+  | Node(l, v, r) =>
+      match l with
+      | Leaf =>
+          match r with
+          | Leaf       => true
+          | Node(...)  => v < minv(r) and bst(r)
+          end
+      | Node(...) =>
+          match r with
+          | Leaf       => maxv(l) < v and bst(l)
+          | Node(...)  => maxv(l) < v and v < minv(r)
+                and bst(l) and bst(r)
+          end
+      end
+  end
+\end{lstlisting}
+
+\noindent Nothing here is a change to the checker. It is the nested match of the
+last section, now on both children, plus one thing that mechanism quietly already
+allowed --- a measure that mentions another measure, \texttt{bst} calling
+\texttt{maxv} and \texttt{minv} on a child. A program that builds an ordered tree and
+claims it is a \texttt{bst} is proved:
+
+\vlabel{okgreen}{verdict}
+\begin{lstlisting}[style=vok]
+ok: 1 obligation(s) proved
+\end{lstlisting}
+
+\noindent because the nested equations fire at the concrete subfields of the tree
+the program holds in its hands, and the cross-measure calls reach the physical
+subterms for free. Disorder the tree --- leave the constructors in place but put the
+values out of order --- and the claim is refused, one obligation of one unproved:
+the checker walks the built shape, computes the actual order, and finds it is not a
+search tree.
+
+And here is the limit, stated when the rung was climbed. This proves the
+\emph{building} direction and only that. Given an opaque \texttt{bst(t)}, the guarded
+equations decline --- there is no concrete structure for them to fire at --- so a
+consumer cannot read the order back out of an abstract tree. The obvious next
+fixture, descending into a tree already proved ordered, could not even be attempted.
+That gap is the next section.
+
+
+\section{Taking the tree apart}
+
+Nobody builds a search tree to admire it. The point of the order is to descend
+by it: look at the root, compare, throw half the tree away, and know that the
+half you kept holds everything you could want. That knowing is a fact about an
+\emph{opaque} tree. The consumer holds a binder \texttt{t}, a promise
+\texttt{bst(t)}, and a \texttt{match} that opens one node; everything below the
+node's binders is invisible. The building direction of the last section never
+had this problem, because a builder holds the concrete tree in its hands. A
+consumer holds nothing but the promise, and the question of this section is how
+the checker lets it cash one.
+
+The route as planned did not survive contact with the problem, and the way it
+failed is the most instructive thing in the chapter. The plan said: give
+\texttt{minv} and \texttt{maxv} \emph{declared results} --- let each measure
+carry an invariant, the way a function carries a contract, so that an opaque
+\texttt{bst(t)} would arrive with its bounds attached. But a declared result on
+a measure must hold of \emph{every} tree the measure applies to, and a measure
+is a total function: \texttt{minv} is defined on the disordered tree too, and of
+a disordered tree \texttt{minv(t) <= maxv(t)} is simply false. There is no
+universal bound invariant to declare --- not because the checker was too weak to
+admit one, but because the statement asked for is not true. The framing did not
+fail at a technical hurdle; it asked the logic to certify a falsehood, and the
+logic's refusal was the finding. When a specification resists being written
+down, the resistance is information.
+
+What \emph{is} true of every tree, ordered or not, is an equation:
+
+\begin{quote}
+\texttt{bst(Node(l,x,r)) <=> lt(l,x) and gt(r,x) and bst(l) and bst(r)}
+\end{quote}
+
+\noindent
+where \texttt{lt(t,b)} says every value in \texttt{t} lies below \texttt{b},
+and \texttt{gt(t,b)} the mirror. The reformulation moves the order out of a
+side-promise about bounds and into the meaning of \texttt{bst} itself --- and
+it pays twice. First, \texttt{lt} and \texttt{gt} are measures with an
+\emph{extra parameter}\index{measure!extra parameter}, which is the vocabulary the bound needed all along:
+``below the root'' is a relation between a tree and a value, and no unary
+measure can say it. Second, \texttt{bst} becomes a \emph{single} match on the
+root, and a single-match equation is unguarded --- it fires wherever a
+\texttt{Node} appears, even when \texttt{l}, \texttt{x} and \texttt{r} are
+opaque binders. Fired at the consumer's one opened node, it hands out
+\texttt{lt(l,x)}, \texttt{gt(r,x)}, \texttt{bst(l)} and \texttt{bst(r)}: the
+order facts a descent runs on, read back out of a tree the consumer cannot see.
+(The spike that found this also found that single-match measures could destruct
+opaque trees \emph{already} --- the blocker in the last section was the two-deep
+nesting specifically, not destructing in general. It also spent its best hours
+on a red herring: a binder named the same as the checker's internal value
+binder, so the fix looked wrong until the binders were renamed. Some debugging
+is philosophy; some is hygiene.)
+
+One new capability was needed, and only one. A unary measure's equation fires
+when a constructor appears, but an extra-parameter equation is about an
+\emph{application} --- \texttt{b} lives only there --- so there is no bare
+constructor to fire on. Instead the checker discharges \emph{demands}. A demand
+\texttt{lt(c,b)} is answered by the shape of its first argument: constructor-headed,
+the arm fires and its own recursive demands are followed down the structure with
+\texttt{b} held fixed; opaque-headed, the demand stays an atom --- sound
+silence, the same modesty as everywhere else in the checker; variable-headed,
+the demand bridges to the constructor terms the variable equals, which is the
+step congruence closure gives a unary measure for free. A worklist runs the
+demands to a fixpoint. The solver was not touched --- the entire capability
+lives in which true equations the checker chooses to put in front of it, and
+holding \texttt{b} fixed while following structure is what keeps the choice from
+crossing one node's bound with another's. The section on cost, next, is about
+what happens if you do not.
+
+The fixtures hold both directions at once. The safe one
+(\texttt{36\_bstdestruct\_safe} in the suite) builds a tree and proves it a
+\texttt{bst}, as the last section could; then, from an opaque \texttt{bst(t)},
+it proves the left child is a \texttt{bst} and descends on a divisor that only
+the handed-out order facts discharge --- six obligations, all proved, and the
+program runs. The unsafe twin lies in the direction the last section could not
+even attempt: it claims a \texttt{bst} for \texttt{Node(r,x,l)} --- the swap
+--- and the obligation this raises needs \texttt{lt(r,x)}, the negation of the
+\texttt{gt(r,x)} the equation hands out. One obligation of four refused, which
+is the right count: the swap is one lie.
+
+And because the new machinery emits only true equations, its failure mode is
+not unsoundness but \emph{vacuity}\index{vacuity} --- a capability that fires nothing is
+silent, and silence looks safe. So the watch this time is for load-bearing
+rather than for lying: disable the firing, and the two destructing obligations
+in the safe fixture fail while the building fixture of the last section does
+not notice --- the capability carries the new direction and nothing else leans
+on it. Restored byte for byte, the suite closes green. The adversary got the
+same teeth (a generated consumer that reads \texttt{gt(r,x)} out of an opaque
+tree and divides by it, with an independent transcription of the measures as
+its oracle), and genuine destructing programs now prove at the same rate as
+built ones.
+
+That is the boundary crossed. A promise about a structure was made where the
+structure was concrete, carried through a function type as one opaque word, and
+cashed on the other side --- order out of a tree no one can see into. It is
+worth saying what crossed it: not a stronger solver, not a cleverer invariant,
+but a reformulation that stopped asking the measure to say something false. The
+checker's part was small and plain --- fire the equations the definition
+already licenses, at the places the consumer already has --- and that is the
+pattern this book keeps finding at its best moments: the capability was in the
+definitions all along, and the work was learning what not to ask them for.
+
+
+\section{The cost of firing}
+
+The first version of extra-parameter firing was blunt: instantiate every pair, each
+node's bound crossed with every other node's. Profiling confirmed the shape a blunt
+version has to have --- 29, 121, 497, then 2017 axioms emitted for trees of 3, 7, 15,
+and 31 nodes, a clean quadratic, doubling the tree roughly quadrupling the work. The
+demand-driven version of the last section follows structure with the bound held
+fixed, and comes out $O(n \log n)$ on a balanced tree: 13, 33, 81, 193 over the same
+sizes. A degenerate right-spine tree is quadratic even so --- but intrinsically, the
+true order facts being themselves quadratic in number --- and fast in absolute terms
+regardless; a sixty-three-node spine settles in about a fifth of a second.
+
+This belongs beside two costs the book has already met: Algorithm~W re-applying its
+substitution at every node in Chapter~\ref{ch:types}, and the uncounted \texttt{hash}
+inside congruence closure in Chapter~\ref{ch:adversary}. It is the same lesson a
+third time, with one difference that is the section's point. This quadratic was
+profiled \emph{before} the capability was accepted, not after a torture test tripped
+over it in the field. The measurement was a precondition, not a postmortem. Profile
+the blunt version first, and let the number drive the design.
+
+
+\section{What stays outside}
+
+Every capability in these chapters was drawn with a boundary, and honesty about a
+tool is mostly honesty about its boundaries. Four are worth collecting here, each
+named when it was drawn and none dissolved by anything in this chapter.
+
+\emph{Integers are unbounded in the logic and thirty-two bits on the metal.} The
+solver reasons over the mathematical integers; the machines of
+Chapter~\ref{ch:backend} compute in a fixed width. A proof that a sum stays positive
+is a proof about numbers that never overflow --- true of the logic, and one wrap-around
+away from false on the hardware.
+
+\emph{Partial correctness.}\index{partial correctness} A proved program that returns an answer returns a right
+one. Nothing here promises it returns one at all; termination\index{termination} is a separate
+obligation, and the checker of these chapters waves past it.
+
+\emph{The equality seam.} One operator is granted by the type system, believed by
+the logic, and only partly implemented by the machine --- the gap this part's
+interlude takes up, and the source of the tenth false proof, the one that was caught
+before it shipped.
+
+\emph{Concrete-subfields one-sidedness.} Guarded measure arms fire only where
+structure is visible. The destructing rung crossed that boundary for single-match
+extra-parameter measures; it did not cross it for every nested shape, and the arms
+that need concrete subfields still keep their sound silence over an opaque binder.
+
+A boundary written down is a promise about where the promises stop.
+
+
+\section{The horizon}
+
+Type safety in this stack is not asserted; it is a theorem. The metatheory in
+\texttt{prove/lark-formal/} carries the typing judgment, the small-step
+semantics, substitution with its lemmas, and preservation --- about a thousand
+lines that close in \texttt{lcore} at zero errors. The refinement checker these
+last three chapters have been reporting on enjoys no such thing. It is tested to
+the edge of what testing can reach, guarded by invariants that turn each shipped
+bug into a standing check, and it is still, in the end, \emph{trusted}. The
+language was proved; the tool that proves things about programs written in it
+was not. That asymmetry is the horizon, and the plan gives it a name: V3.
+
+The slogan is \emph{prove the prover}\index{prove the prover}. The trouble with the slogan is that it
+names three different mountains, and only one of them is the size of a chapter.
+
+\begin{itemize}
+\item \textbf{Prove the calculus.} Model refinement types --- base types,
+  predicates, subtyping --- inside \texttt{lcore}, and prove that subtyping
+  implies semantic implication: a value the rules admit at \texttt{\{v:b|p\}}
+  really satisfies \texttt{p}. This proves the \emph{rules} sound. It never
+  mentions \texttt{refine.py}.
+\item \textbf{Prove the solver.} Show that the from-scratch decision procedure
+  --- congruence closure, the Omega test, DPLL(T) --- is sound and complete for
+  the fragment it claims. This is the metatheory of an SMT core, and it is not a
+  chapter; it is a book other people have been writing for thirty years.
+\item \textbf{Prove the code.} Show that \texttt{refine.py} and \texttt{solver.py},
+  as running algorithms, decide the relation the calculus defines --- which first
+  requires porting them to Lark, then relating the port to the model.
+\end{itemize}
+
+\noindent
+The discipline Chapter~\ref{ch:adversary} demanded of the checker --- that it
+never let silence read as approval --- is the discipline to apply here: say which
+mountain you mean. We mean the first. Naming the other two and setting them aside
+is not evasion; it is the refusal to let \emph{prove the prover} read as more
+than it is, which is the same care that made ``I cannot prove this cannot
+happen'' the right verdict rather than ``your program is wrong''.
+
+Choosing the calculus leaves one decision that shapes everything after it, and
+it is worth seeing rather than swallowing. To prove the rules sound you need a
+meaning for the types to be sound \emph{against}, and there are two.
+
+Give the types a denotational meaning --- \texttt{\{v:b|p\}} is the set of values
+of type \texttt{b} for which \texttt{p} holds, and subtyping soundness is set
+inclusion. Clean, and wrong for this language, because Lark has ordinary
+recursion: \texttt{descend} calls \texttt{descend}, and a function that may not
+terminate has no value to denote without dragging in domains and the apparatus of
+a semantics that appears nowhere else in the book. It would be a second, parallel
+meaning of a Lark program, built beside the operational one already proved and
+joined to it by nothing.
+
+Or read a type as a relation\index{logical relation} over the semantics the stack already has --- the
+step relation of the metatheory, the one preservation is already stated about. A
+value belongs to \texttt{\{v:b|p\}} when it belongs at \texttt{b} \emph{and}
+\texttt{p} holds of it; recursion is admitted by indexing the relation on the
+number of steps it is allowed to take. Subtyping soundness then falls out of the
+one lemma such constructions always turn on. This is the choice, and its
+recommendation is that it stands \emph{on} the thousand lines already closed
+instead of beside them.
+
+There is a dividend in that second reading, and it is the reason to write the
+section down. Recall the finding from V1, the one the affine chapter
+half-anticipated: a refinement names a value but does not \emph{use} it, because
+refinements are erased --- a mention is not a use. In a relational semantics that
+fact stops being a rule you enforce and becomes the shape of the proof itself.
+The refinement is a predicate riding on the relation; the term underneath it is
+the plain typed term the existing metatheory already handles. The erased program
+\emph{is} the thing that was already proved safe, and the refinement is a claim
+laid over it. A decision made at the level of typing, three axes earlier, turns
+out to be the seam along which the soundness proof wants to be cut. That
+recurrence --- a design choice reappearing later as the structure of its own
+justification --- is close to the most that can be asked of a design, and a
+reader is owed the sight of it.
+
+None of which says start big. The method of this book has been spine first: a
+checker before an inference engine, a built tree before a destructed one, the
+smallest thing that can answer the question before the version that answers it
+well. The first cut of V3 is the same --- refinements on base integers, no
+measures, no functions passed as values, and a single subtyping-soundness lemma,
+closed in \texttt{lcore} at zero errors. If that spine closes, the mountain is
+real and has a path; if it fights, the fight is on fifty lines and not five
+hundred. The richer soundness content --- measures as total functions in the
+logic, and the termination obligation they drag in that V2 was allowed to wave
+past --- comes after the spine holds, not instead of it.
+
+And when it closes, it will not close everything, and the chapter's own standard
+forbids pretending otherwise. The proof is against a logic where integers are
+unbounded, while the RISC-V and C backends compute in thirty-two bits. It is a
+proof of partial correctness: it says a program that returns an answer returns a
+right one, not that it returns one. And until the checker is ported and related
+to the model, the theorem is about the \emph{rules}, with the Python that
+implements them still trusted to implement them. Three boundaries, all named in
+the plan and none dissolved by V3. To be plain about which ``proven''
+you have earned is not a footnote to the result; after eighteen chapters spent
+forcing a tool to be plain about what it has and has not established, it is the
+result, held to its own rule.
+
+Past that lies the last horizon, and the book stops at its edge on purpose. Some
+specifications do not fit in any logic a machine decides for free --- they need
+induction, or quantifiers, or an argument no decision procedure was built to
+find. For those the road is the one Chapter~\ref{ch:checker} walked: elaborate the Lark term
+into \texttt{lcore} and write the proof by hand, the refinement checker
+discharging what it can and a person discharging the rest. That is full dependent
+types in all but name, and the reason to stop short of it here is the reason to
+have built the refinement checker at all --- that the pragmatic thing, the
+promise a machine can keep without being asked for a proof, is worth reaching
+first, and reaching well, before reaching further.

@@ -1,0 +1,192 @@
+%% Introduction
+\chapter{Introduction}
+\label{ch:intro}
+
+A compiler is a program that turns text into a machine. That is the story the
+previous book told. But a compiler is also, awkwardly, a \emph{program} --- and
+so it must itself have been turned into a machine by some other compiler. Follow
+that regress backwards far enough and you arrive at a strange place: a language
+that compiles itself, built by a compiler that no longer exists.
+
+This book follows one small language, Lark, past the point where it merely works
+and into the three things a working language can go on to do: build itself, make
+itself faster, and make promises about the programs written in it. The first is a
+feat of engineering a programmer will find delightful and slightly uncanny. The
+second is the first promise the language makes about \emph{meaning} --- run faster,
+compute the same answer --- and it is where the idea quietly enters that ``the same
+answer'' is a claim someone has to be able to check. The third is the book's real
+subject: a language learning to say \emph{this divisor is never zero}, \emph{this
+index is in range}, \emph{this tree stays sorted}, and to have a machine agree. You
+are not asked to learn logic to get there. You are shown a thing you want to be able
+to say about a program, and the logic is what it takes to say it.
+
+\section{The method, which is really two}
+
+Everything in this book is a claim, and no claim is worth more than the way it is
+checked. So it is worth saying at the outset how the checking is done, because the
+answer changes halfway through the book, and the change is the plot.
+
+For the first two parts the method is \emph{differential testing against a reference
+implementation}\index{differential testing}. There are two Larks: a slow, readable one written in Python --- the
+\emph{oracle}\index{oracle} --- and the real one written in Lark itself. The oracle is correct by
+definition, not because it is beyond doubt but because it is what ``correct'' is
+declared to mean, and the port is held against it input by input. Two implementations
+that disagree have found a bug between them; two that agree on everything you can
+throw at them are, for practical purposes, the same program. Every green count in
+Parts~\ref{part:selfhost} and~\ref{part:optimize} is a claim of that one shape: the
+port cannot be told apart from the reference. It is a strong method, and it has a
+ceiling.
+
+The ceiling is Part~\ref{part:prove}. A verifier does not make a claim about a
+program's text, which a second implementation could referee; it makes a claim about
+the \emph{world} --- that a division will never fault, for every input the program
+will ever see. No second implementation is entitled to certify that, because it is
+not a fact about the code. Past that ceiling the method turns adversarial: generate
+hostile programs on purpose, \emph{run} what the checker claims to have proved and
+let the world overrule it, and --- the discipline the third part rests on ---
+re-plant every bug you ever fixed and watch the net catch it before you trust the net
+again. Nine false proofs were found this way over the course of the work, and none
+survived. Hold two implementations against each other; and never trust a green you
+have not seen fail. Those are the two methods, and the second is not a surprise
+sprung in Chapter~\ref{ch:adversary} --- it is named here so that you can watch it
+coming.
+
+\section{What you need to know}
+
+Some programming. That is all of it. You should be comfortable reading code in
+some language, comfortable with recursion, and unbothered by the idea that a program
+can take another program as data. You do not need compiler theory: every term this
+book leans on --- lexer, parser, type checker, intermediate representation, lowering,
+optimization pass, and later obligation, refinement, soundness --- is defined where
+it is first used, and never assumed.
+
+You do not need to have read \emph{The Language Stack} (Code Crafting no.~4), the
+companion that builds Lark from silicon upward. A reader who has read it can skim the
+opening of Part~\ref{part:selfhost}, where this book recaps what that one constructed.
+A reader who has not is owed a self-standing picture of the language, and the next
+section is it --- two pages that assume nothing and leave you able to read every
+program in the book. The link to no.~4 is an invitation to go deeper on the ground-up
+build, never a gate you must have passed through first.
+
+\section{Lark in two pages}
+
+Lark is a small, purely functional language.\index{purely functional} \emph{Purely functional} means a
+function's only effect is the value it returns: there is no assignment, no mutable
+variable, nothing that happens on the side. It is statically typed, with
+Hindley--Milner inference, so most types are worked out for you and the ones you
+write are checked. It has algebraic data types and pattern matching, one built-in
+notion of an effect (\texttt{IO}, threaded by hand), and one unusual rule ---
+\emph{affine} types --- to which we will return. The fastest way to meet it is to
+read a whole program. This one, \lstinline!self/samples/03_primes.lark!, prints the
+primes below fifty:
+
+\begin{lstlisting}[style=prog]
+module Primes
+
+type List a =
+  | Nil
+  | Cons of a, List(a)
+
+impl Copy for List(Int) = {}
+
+fn divides(d : Int, n : Int) : Bool =
+  n / d * d == n
+
+fn is_prime_from(n : Int, d : Int) : Bool =
+  if d * d > n     then true
+  else if divides(d, n) then false
+  else is_prime_from(n, d + 1)
+
+fn is_prime(n : Int) : Bool =
+  if n < 2 then false
+  else is_prime_from(n, 2)
+
+fn primes_upto(limit : Int, k : Int) : List(Int) =
+  if k > limit then Nil
+  else if is_prime(k)
+    then Cons(k, primes_upto(limit, k + 1))
+  else primes_upto(limit, k + 1)
+
+fn length(xs : List(Int)) : Int =
+  match xs with
+  | Nil           => 0
+  | Cons(_, rest) => 1 + length(rest)
+  end
+
+fn main(io : IO) : IO =
+  let ps = primes_upto(50, 2) in
+  print(io, show(length(ps)) + " primes up to 50")
+\end{lstlisting}
+
+\noindent Read it top to bottom. A file is a \texttt{module} with a name. The
+\texttt{type} declaration introduces an algebraic data type: a \texttt{List a} is
+\emph{either} the empty list \texttt{Nil} \emph{or} a \texttt{Cons} of a head and a
+tail --- the two ways to build one, named. The \texttt{a} is a type parameter, so
+\texttt{List} works for any element type; \texttt{List(Int)} is the lists of
+integers.
+
+The next line, \texttt{impl Copy for List(Int)}, is the one rule worth pausing on.
+Lark is \emph{affine}\index{affine types}: a value may be used at most once, unless its type says
+otherwise. The reason is the language's larger ambition --- a value used once
+can be reclaimed the instant it is consumed, with no garbage collector --- and the
+escape hatch is the \texttt{Copy} trait, which marks a type whose values may be used
+freely, as integers and lists of integers are here. For most of a first reading you
+can let this sit in the background; it becomes load-bearing only in
+Part~\ref{part:prove}.
+
+The functions are ordinary. \texttt{divides} says $d$ divides $n$ when dividing and
+multiplying back lands where it started --- Lark has integer division but no modulo,
+so this is how you ask. \texttt{is\_prime\_from} trial-divides upward, stopping once
+the divisor squared exceeds $n$. Each has a written type signature; inside, no types
+appear, because inference supplies them. \texttt{match \ldots with \ldots end} takes
+a value apart by the shapes it could have --- the \texttt{Nil} case, the \texttt{Cons}
+case --- and the \texttt{\_} in \texttt{length} is a pattern that matches anything and
+binds nothing.
+
+The last function, \texttt{main}, shows how a pure language talks to the world. It
+takes an \texttt{IO} and returns an \texttt{IO}: the effect of running is a value
+passed in and handed back, so \texttt{print} takes the current \texttt{io} and yields
+the next one, and the order of effects is just the order the values are threaded
+through. \texttt{show} turns a value into a string; it is the one built-in that works
+at any type. Run this program and it prints \texttt{15 primes up to 50}. Every
+program in the book is this language, and now you can read all of them.
+
+\section{The three questions}
+
+The book is three parts, and they answer three questions that do not depend on each
+other.
+
+\emph{Can it build itself?} Part~\ref{part:selfhost} rewrites the Python oracle
+in Lark and compiles Lark with it --- expressive power, the language demonstrating it
+is strong enough to describe its own construction. \emph{Can it be made fast without
+changing what it means?} Part~\ref{part:optimize} adds an optimizer and holds every
+optimized program against the meaning of the un-optimized one --- speed at fixed
+meaning. \emph{What can it promise?} Part~\ref{part:prove} extends the type system
+until it can state and check properties of a program's behaviour, and then turns the
+same machinery on the language itself --- guarantees.
+
+They are orthogonal on purpose. Self-hosting is about power, optimization about
+performance, proof about assurance, and a reader may take them in any order or take
+only one. The recommended order is the book's order, because the language grows a
+little in each part and the proof work leans on vocabulary the first two establish;
+but nothing forbids starting at the end, and a reader who came only for the third
+question will find the first two waiting as reference when a term sends them back.
+
+\section{How to use the companion repository}
+
+The book has a laboratory. It is three self-contained trees --- \lstinline!self/!,
+\lstinline!optimize/!, and \lstinline!prove/! --- one per part, each runnable on its
+own without the others present. Inside each you will find the same shape: the Python
+oracle it is tested against, the Lark port or the checker that is the part's subject,
+the sample programs, and the harnesses that hold one against the other. The trees
+deliberately repeat shared files, because each is meant to be opened and run alone;
+the appendix that maps the code (Appendix~\ref{app:repo}) says what lives where.
+
+One convention runs through all of it, and it is the reason the repository exists:
+\emph{every claim in this book is checked by a program you can run}. When a chapter
+reports that a port matches the oracle on every sample, there is a harness that
+returns that verdict; when it reports that seventy-five refinement programs check as
+they should, there is a command that checks them; when it reports that a proof of the
+language's soundness goes through, there is a checker that accepts it or does not. You
+are not asked to take the counts on faith. You are handed the thing that produced
+them. Appendix~\ref{app:method} is the manual for running them yourself.

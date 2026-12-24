@@ -1,0 +1,87 @@
+%% Conclusion
+\chapter*{Conclusion}
+\addcontentsline{toc}{chapter}{Conclusion}
+\markboth{Conclusion}{}
+
+Three questions, three answers. Each is a yes, and each yes has an edge worth
+naming. This is what the book found.
+
+\emph{Can it build itself?} Yes. The Python oracle was rewritten in Lark, and the
+result compiles Lark --- including itself. The language is powerful enough to
+describe its own construction, and the compiler reaches a fixed point: compile the
+compiler with itself, and the output stops changing. What worked beyond
+expectation was the exercise as review. Rewriting the compiler in its own language
+was the hardest look the language ever got. Every awkwardness in Lark showed up as
+a paragraph of the compiler that was harder to write than it should have been;
+every missing primitive announced itself as a thing the lexer could not say.
+Self-hosting did not just prove the language expressive enough to describe itself.
+It forced the language to argue with its own design, and the design mostly lost ---
+which is the good outcome.
+
+\emph{Can it be made faster without changing what it means?} Yes. The optimizer
+runs, makes real programs smaller and faster, and computes the same answer as the
+reference implementation on every input tested. Meaning held fixed while speed
+improved: that was the whole claim, and it stands. What did not come out clean was
+the performance of the compiler itself. Insisting on purity cost us the same
+mistake twice --- an append that copies instead of extending turned a linear job
+quadratic, once in the emitter and once in the optimizer's own fixpoint loop. Both
+were found; one was fixed, and the other we chose to leave standing and to describe
+rather than hide, because a book that showed only the parts that came out clean
+would be teaching the wrong thing. The lesson is concrete and reusable: in a pure
+setting, an append that copies is not an append, and it is easy to write one
+without noticing.
+
+\emph{What can it promise?} More than a programmer starting the book would expect
+to be theirs to ask --- and in two kinds, at two different strengths. The first is
+type safety, promised absolutely: a well-typed program does not get stuck, and that
+is proved about the language once and for all, in a proof a small machine checks.
+It holds for every program, not one at a time. The second is named properties of a
+program's behaviour, checked one program at a time: no division by zero, no index
+out of range, an order read back out of a search tree. A decision procedure
+discharges these mechanically, asking nothing of the programmer but the property
+itself.
+
+What it promises, it promises inside boundaries stated in plain sight rather than
+papered over:
+
+\begin{itemize}
+  \item The integers it reasons about are the mathematical ones, not the
+        thirty-two-bit integers of the machine.
+  \item It proves \emph{partial} correctness --- that the answer a program returns
+        is right, not that it returns one.
+  \item There is a seam at equality it does not fully close.
+  \item The verifier that discharges all of this is itself trusted code. It is not
+        yet proved correct to the standard it holds programs to.
+\end{itemize}
+
+\noindent That last edge is where the work goes next, and it has begun: turning the
+checker's own logic into something the proof kernel can certify, so that the tool
+that keeps the promises is finally held to the promises it keeps.
+
+That leaves the oldest question, raised in the first chapter and set aside. The
+conclusion has to pick it up, because this book built exactly the thing the attack
+lives in. Ken Thompson's\index{Thompson, Ken} lecture described a compiler that
+hides a backdoor in itself, invisibly, so that reading the source can never find
+it --- because the source is not what compiles you. A self-hosting compiler is
+precisely that: its behaviour is inherited from a binary, carried forward through a
+fixpoint, and no amount of reading the Lark source would reveal a betrayal planted
+in the machine that compiles it. We did not make that threat hypothetical. We built
+the ladder Thompson described --- the compiler reproducing itself to a fixed point
+--- and watched it climb. What defends against it is not more source-reading but
+\emph{diverse double-compiling}\index{diverse double-compiling}: rebuild the
+compiler with a second, independent compiler, and a backdoor that survives in one
+will not survive the other. We did not do that here. Naming it is the only honest
+way to close the point: the same fixpoint that is the triumph of
+Part~\ref{part:selfhost} is the hiding place Thompson warned about, and the two are
+one fact seen from two sides.
+
+So the end result. Lark builds itself, runs itself faster without changing what its
+programs mean, and keeps a widening circle of checked promises --- about the
+programs it runs and, increasingly, about itself. Every count in the book is backed
+by a program you can run, and every limit is named rather than hidden. The border
+the book set out to cross was the one into logic, which looks, from a programmer's
+side, like a wall. It turns out to have no guard on it. You reach it by wanting to
+say something true about a program --- \emph{this divisor is never zero} --- and
+finding that a machine can be made to check that you are right. That is the whole
+distance the book set out to carry you, and if it worked, you are standing on the
+far side of a border you were told was closed.

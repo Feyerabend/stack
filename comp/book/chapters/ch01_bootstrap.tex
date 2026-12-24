@@ -1,0 +1,290 @@
+%% The Chicken and the Egg
+\chapter{The Chicken and the Egg}
+\label{ch:bootstrap}
+
+To compile Lark you need a Lark compiler. If the Lark compiler is written in
+Lark, you need a Lark compiler to compile the Lark compiler --- and so on,
+forever. This is not a paradox but a practical problem, and it has a practical
+solution, one that every serious language has used: write the first compiler in
+some \emph{other} language, then use it, once, to compile the real one, and then
+throw the first one away.
+
+The other language, here, is Python. The programs in \texttt{self/oracle/} ---
+lexer, parser, type checker, evaluator, code generator --- are the \emph{oracle}:
+slow, readable, and, for the purposes of this book, correct \emph{by definition}. What
+follows in Part~\ref{part:selfhost} is the story of writing each of them a second time, in Lark,
+and proving the second one identical to the first.
+
+Ken Thompson gave the most famous lecture ever delivered about
+bootstrapping\index{Thompson, Ken}\index{bootstrapping}, and its
+subject was betrayal \cite{thompson1984trust}. He described a compiler taught to
+recognise its own source code and, when it saw it, to reproduce the very
+backdoor you had just deleted from that source. The trick works because a
+compiler is a program that outputs programs, and one of the programs it can
+output is itself. Nothing you can read in the source will save you, because the
+source is not what compiles you.
+
+That lecture is usually read as a warning, and we will read it that way, once, in
+the conclusion. Here it is a description. Strip the malice out of Thompson's
+story and what remains is the ordinary mechanism of every self-hosting language:
+a compiler whose behaviour is inherited from a compiler that no longer exists,
+carried forward through generations of binaries, none of which you can inspect by
+reading a file. That inheritance is a fact about compilers, not a conspiracy.
+What we are going to do in Part~\ref{part:selfhost} is build one deliberately, watch it happen, and
+then --- this is the part Thompson's audience could not do --- check it.
+
+
+\section{What ``self-hosting'' actually means}
+
+The phrase gets used for three different achievements, and they are not equally
+hard.
+
+The first is \textbf{the source is written in the language}. Someone has typed
+out a Lark compiler in Lark. This costs nothing but effort, and proves nothing at
+all: a file of Lark that nobody has ever run is a file of text with opinions.
+
+The second is \textbf{the compiler can compile that source}. Feed the compiler's
+own source to the compiler, get a compiler out. This is a real result --- the
+language is expressive enough to describe itself --- but it is weaker than it
+sounds, because the thing that did the compiling was still the Python oracle, or
+a binary built by it. We have shown that Lark \emph{can be} compiled. We have not
+shown that the Lark compiler compiles \emph{correctly}, because at no point did
+we run it on a job that mattered and check the result against anything.
+
+The third is \textbf{the fixpoint}, and it is the only one that is a claim about
+correctness. Take the compiler produced in step two --- call it $C_1$ --- and use
+it to compile its own source again. That gives you $C_2$. Now $C_2$ was produced
+by Lark code, running as a Lark program, from the very same input that
+produced $C_1$. If the compiler is correct, $C_2$ must be indistinguishable from
+$C_1$: same input, same meaning, same output. Compile once more, with $C_2$, and
+get $C_3$. When
+
+\begin{center}
+$C_1 = C_2 = C_3$, \quad byte for byte,
+\end{center}
+
+\noindent
+the compiler has reproduced itself, and it has done so \emph{through} itself.
+Every stage after the first was compiled by Lark, ran as Lark, and emitted the
+same artefact. The property has a name --- it is a fixpoint\index{fixpoint} of
+the function ``compile this source'' --- and it is the strongest statement a
+self-hosting compiler can make about itself without appealing to a proof.
+
+It is also, importantly, a statement the compiler cannot fake by being uniformly
+wrong in a boring way, but \emph{can} fake by being uniformly wrong in an
+interesting one. If the compiler mangles some construct, and mangles it the same
+way every time, then $C_1$, $C_2$ and $C_3$ are all mangled identically and the
+fixpoint holds anyway. This is Thompson's hole, and it is the reason the
+fixpoint is not the only thing we do. It is Chapter~\ref{ch:fixpoint}'s result, and it is
+underwritten by everything in Chapters~\ref{ch:lexer} through~\ref{ch:emitter}.
+
+
+\section{The oracle}
+
+An oracle\index{oracle} is a reference you are not allowed to argue with. When
+the port and the oracle disagree, the port is wrong. That rule is not a claim
+about Python's superiority; it is a definition, and its whole value lies in being
+adopted \emph{before} you know which disagreements are coming.
+
+The oracle here is the Python implementation in \texttt{self/oracle/}: seven
+files, a few thousand lines, written for clarity and not for speed. It lexes,
+parses, type-checks, evaluates and emits C. It is slow enough that some of our
+tests take a minute; it is readable enough that when a test fails you can find
+out why by reading it. Those two properties are the same property.
+
+The essential discipline is that the oracle is \textbf{frozen}. Once the port
+begins, the reference does not move. This sounds like an inconvenience and is
+actually the entire point, because the alternative --- fixing the oracle whenever
+the port disagrees with it --- is not testing. It is a negotiation in which one
+party is allowed to change the standard, and the outcome of that negotiation is
+always agreement, which is why it tells you nothing. An oracle that moves is not
+an oracle; it is a mirror.
+
+The freeze was broken. The honest way to say this --- and we did not say it
+that way for some months --- is that it was broken more often than anyone
+remembered, and that for most of the project the number we would have given you
+was wrong. The ledger is Appendix~\ref{app:oracle}. It is regenerated from the
+repository's own history rather than from anybody's recollection, which is the
+only kind of ledger worth keeping, because \emph{a thaw you have forgotten is
+indistinguishable from a bug you never found}.
+
+The thaws fall into three kinds, and the kinds matter more than the count.
+
+Most were \textbf{additions}. Lark, when the port began, could not take a string
+apart: it could compare strings and concatenate them, and that was all. You cannot
+write a lexer in a language that cannot index a string, so the language grew
+primitives --- to measure its length, to index, to slice, to build a string from a
+character, to parse an
+integer and a float out of one --- and later two more, one to read an entire
+program from standard input, and one to get at the bits of a float so that the
+code generator could emit a constant to the bit. Eight in all. None of them changed
+any answer the oracle already gave; each extended what it could be asked.
+
+But notice what that does to the claim. ``Lark can express its own compiler'' is
+true \emph{of a Lark that grew eight primitives in order to}. That is the price of
+self-hosting, it is paid in the language rather than in the compiler, and it is
+almost never quoted. Whether it counts as cheating depends on what you wanted the
+claim to mean --- and you should decide that now, before the book spends nine
+chapters making the claim look inevitable.
+
+Some were \textbf{limits} rather than errors. The C runtime allocated its arena as
+a static array, which cannot be sized in gigabytes, and the self-compiling compiler
+wants gigabytes, so it was made to allocate. Nothing it already said changed.
+
+And some were \textbf{genuine corrections}, where the oracle was wrong and the port
+was right. There are two. The second is the subject of
+Chapter~\ref{ch:types}, and it is the best thing in this book. Here is the first.
+
+Lark strings had two
+primitives that were supposed to be inverses: one that reads a character out of a
+string, and one that turns a character back into a string. In Python, the first
+returned a Unicode codepoint and the second truncated to a byte --- so above
+\texttt{U+007F} they stopped being inverses, and the oracle quietly contradicted
+itself. Nobody noticed for as long as nobody wrote a program that depended on it.
+Then the self-hosted parser did: it rebuilds every string literal it sees, one
+character at a time, through that very pair. So the parser we had written in
+Lark corrupted every non-ASCII string literal in every program it parsed --- and
+so did the Python parser, which is why the two agreed, and why the test suite was
+green. The C runtime had been byte-oriented and correct all along. Python was the
+odd one out, and Python was changed to match: a Lark string is a sequence of
+UTF-8 bytes, and a column number is a byte offset.
+
+That episode is worth sitting with, because it is the sharpest limit of the
+method in this book. The fixpoint could not have caught it: all three stages
+corrupt string literals in exactly the same way, so $C_1 = C_2 = C_3$ held
+perfectly while the bug was live. And the differential could not have caught it,
+because both implementations were wrong in the same place. Two things that agree
+have not thereby become right. They have only stopped being a source of evidence.
+
+
+\section{Differential testing}
+
+Here is the method the rest of the book is built on
+\cite{mckeeman1998differential}\index{differential testing}. Take one input.
+Run it through the Python component and through the Lark component. Demand that
+the two outputs be \emph{byte-identical}.
+
+Not ``both succeed''. Not ``both produce a reasonable token stream''. Identical:
+the same bytes, in the same order, or the test fails and prints a diff. The
+standard is deliberately brutal, because every weakening of it is a place for a
+difference to live. A test that checks the token count catches a missing token
+and misses a wrong column. A test that checks kinds and text catches a wrong
+column and misses a wrong \emph{order}. The only comparison with no hiding places
+is the one that admits no difference at all.
+
+What this buys you is a shift in what the test is claiming. An ordinary test
+suite says \emph{the outputs match the expectations I wrote down}, and its
+coverage is bounded by the author's imagination on the day. A differential says
+something else: \emph{on this input, the two implementations cannot be told
+apart}. The expectations were never written down --- they are whatever the oracle
+does --- so the test knows things about the language that the person who wrote
+the test does not.
+
+Concretely, and in miniature. Here is a line of Lark:
+
+\begin{lstlisting}
+let x = 1 in x + 2
+\end{lstlisting}
+
+\noindent
+Both lexers are asked for their tokens, and both are asked to print them in the
+same shape --- one token per line, as \texttt{KIND line col text}:
+
+\begin{lstlisting}
+LET 1 1 let
+NAME 1 5 x
+ASSIGN 1 7 =
+INT 1 9 1
+IN 1 11 in
+NAME 1 14 x
+PLUS 1 16 +
+INT 1 18 2
+EOF 1 19
+\end{lstlisting}
+
+\noindent
+Nine lines from Python, nine lines from Lark, and the test is \texttt{diff}. Note
+what is being compared and what is not: the two lexers are not required to have
+the same internal structure, the same functions, or the same idea of how to
+recognise a number. They are required to be indistinguishable \emph{from the
+outside}, on this input. That is the only kind of sameness a compiler user can
+ever observe, and it is therefore the only kind worth testing for.
+
+The scale is what makes the method bite. That comparison is not run on one line;
+it is run on every program in the corpus, and the corpus includes the compiler's
+own source. The self-hosted lexer lexes itself, the self-hosted parser parses
+itself, the self-hosted type checker type-checks itself --- and each time, the
+frozen Python is standing beside it, producing the same bytes, and the harness is
+diffing them. \texttt{make lextest}, in the \texttt{self} strand, is this
+paragraph made executable.
+
+Three consequences follow, and they will recur.
+
+First, a differential is only as good as the thing you serialise. If the two
+sides agree on tokens but you print only the kinds, the columns are untested and
+you will not know it. Every chapter in Part~\ref{part:selfhost} therefore has a moment where the
+real question is not ``how do I port this?'' but ``what, exactly, do I put on the
+line?''.
+
+Second, when the two sides disagree, you have learned something and you do not
+yet know what. The disagreement is a fact; ``the port has a bug'' is an
+interpretation, and it is the right one perhaps nine times in ten. The tenth is
+the UTF-8 story above. The discipline is to read the diff before deciding who is
+wrong.
+
+Third --- and this one is a limit, not a technique --- the method can only ever tell
+you that two implementations are indistinguishable. It cannot tell you that either
+is right, and it is at its weakest where you would most like it to be strong: the
+port and the oracle are not independent witnesses, because one was written from the
+other, and so they share their misunderstandings as reliably as they share their
+logic. A differential is blind to any error both sides make. That is not a flaw to
+be engineered away; it is what the method is. It means the last question in the
+book --- does the generated code do the right thing on a real processor? --- is one no
+amount of agreement can answer, and it is why Chapter~\ref{ch:backend} ends by
+leaving the workstation. Two things that agree have stopped being a source of
+evidence about each other. Somewhere the chain has to touch the world.
+
+
+\section{A map of the port}
+
+Part~\ref{part:selfhost} ports the oracle in dependency order, one component per chapter, and each
+chapter ends with its own differential green before the next one begins. The
+rule is that nothing is built on an unverified foundation --- so the parser is
+not written until the lexer is byte-identical, and the type checker is not
+written until the parser is.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{3.1cm} X@{}}
+\toprule
+\textbf{Ch.} & \textbf{Lark} & \textbf{What it must reproduce} \\
+\midrule
+\ref{ch:lexer} & \texttt{lex.lark}    & the token stream: kinds, text, lines, columns \\
+\ref{ch:parser} & \texttt{parse.lark}  & the abstract syntax tree, printed \\
+\ref{ch:types} & \texttt{types.lark}, \texttt{tast.lark}, \texttt{infer.lark} & the inferred type of every
+top-level definition --- and the same rejections, for the same reasons \\
+\ref{ch:evaluator} & \texttt{cek.lark}    & the value a program evaluates to, and what it prints on the way \\
+\ref{ch:emitter} & \texttt{emit\_c.lark} & the C source, character for character \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent
+Those files are in \texttt{self/lark/}, beside the Python they were ported from
+in \texttt{self/oracle/}, and the harness that compares each pair is in
+\texttt{self/harness/}. You can read any chapter's Lark and its Python
+side by side; that is what they are arranged for.
+
+Chapter~\ref{ch:types} is three files rather than one because the type checker is the largest
+thing in the compiler, and because two of its three pieces are pure data --- what
+a type \emph{is}, and what a typed tree \emph{is} --- while only the third is an
+algorithm. Chapter~\ref{ch:evaluator}, the evaluator, is the one component the compiler does not
+strictly need in order to compile; it is there because it is the definition of
+what Lark programs \emph{mean}, and Part~\ref{part:prove} will need something to be correct
+against.
+
+Chapter~\ref{ch:fixpoint} assembles them. The lexer, parser, type checker and emitter are
+concatenated into a single Lark program that reads a Lark program on standard
+input and writes C on standard output --- a compiler, in Lark, in one file. It is
+compiled by the oracle, once, and then never again: from that point on the ladder
+climbs by itself, and the only question left is whether the rungs are identical.
+That is \texttt{make bootstrap}, and it is the end of Part~\ref{part:selfhost}.

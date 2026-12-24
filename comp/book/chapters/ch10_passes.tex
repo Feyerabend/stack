@@ -1,0 +1,394 @@
+%% The Passes
+\chapter{The Passes}
+\label{ch:passes}
+
+An optimizer is not one clever idea. It is a dozen small, dull, individually
+unimpressive rewrites, applied over and over until nothing changes. No single one
+of them is worth explaining to a stranger at a party; together they take a fifth of
+the instructions out of a program without altering a line of its output, and set up
+the deeper cuts the backend makes later. This chapter takes them one at a time, in
+the order the compiler runs them, and shows each firing on a program small enough to
+hold in your head. Every one operates on the flat code of Chapter~\ref{ch:ir},
+because every one asks a question a tree could not answer.
+
+A word on the honesty of the numbers first. These passes make code \emph{smaller}
+--- across the benchmark corpus the instruction count falls by around a fifth from
+the unoptimized build --- and that shrink is real and measurable. The large
+\emph{speed} wins come later and elsewhere: register allocation and
+instruction selection in the backend of Chapter~\ref{ch:backend} cut the
+instructions a program actually executes by a third again. So this chapter is not
+where a program gets fast. It is where a program gets \emph{clean}, and where the
+backend's later work gets most of its opportunities. That is worth doing plainly and
+without inflation.
+
+
+\section{Constant folding}
+
+The first pass is the one every other pass imitates, because it is the shape of them
+all: walk the instructions, find one that can be improved on its own, replace it.
+Constant folding\index{constant folding} looks for an instruction whose inputs are both literals --- a
+computation the program will do the same way on every run --- and does it now, at
+compile time, so the program never does it at all.
+
+\begin{lstlisting}
+fn f(x : Int) : Int =
+  x + (2 + 3 * 4)
+\end{lstlisting}
+
+\noindent
+Lowered, that is three instructions; folded, the multiplication is gone:
+
+\begin{lstlisting}
+fn f(x):                 fn f(x):
+    t0 = 3 * 4               t0 = 12
+    t1 = 2 + t0              t1 = 2 + t0
+    t2 = x + t1              t2 = x + t1
+    return t2                return t2
+\end{lstlisting}
+
+\texttt{3 * 4} had two literal operands, so it became \texttt{12}. \texttt{2 + t0}
+did not: \texttt{t0} is a temporary, not a literal, even though we can see it now
+holds \texttt{12}. The fold is \emph{instruction-local} --- it judges each line by
+what is written in it, and \texttt{t0} is a name, not a number. Threading the
+\texttt{12} forward into the next line so that \texttt{2 + 12} could fold too is a
+different pass's job, and, as it happens, one Lark does not do: the copy propagation
+of the next section moves \emph{names} onward, not constants. So Lark stops here,
+with a named constant, and leaves the last few percent on the table. A more
+aggressive compiler would chase the constant forward and fold again; this one takes
+the cheap, certain win and moves on. Every pass in this chapter is like that --- a
+narrow, obviously-correct rewrite, not a clever one --- and the power is in the
+accumulation, not in any single step.
+
+
+\section{Copy propagation and common subexpressions}
+
+Two passes belong together because they finish each other's work: one stops the
+program moving a value around under different names, the other stops it computing the
+same value twice. Return to the example that opened Chapter~\ref{ch:ir}, the one
+whose whole reason for existing was that a tree could not see its own redundancy:
+
+\begin{lstlisting}
+fn f(x : Int) : Int =
+  (x + 1) * (x + 1)
+\end{lstlisting}
+
+\noindent
+Chapter~\ref{ch:ir} promised the flat form would make the waste visible. Here is the
+pass collecting on that promise:
+
+\begin{lstlisting}
+fn f(x):                 fn f(x):
+    t0 = x + 1               t0 = x + 1
+    t1 = x + 1               t2 = t0 * t0
+    t2 = t0 * t1             return t2
+    return t2
+\end{lstlisting}
+
+Three things happened, in three passes, and it is worth separating them because each
+is doing one job. \emph{Common-subexpression elimination}\index{common-subexpression elimination} slides down the list
+keeping a note of every expression it has computed; it reaches \texttt{t1 = x + 1},
+finds \texttt{x + 1} already in its note under the name \texttt{t0}, and rewrites the
+line to \texttt{t1 = t0} --- stop recomputing, just copy. \emph{Copy propagation}\index{copy propagation}
+then sees that \texttt{t1} is merely another name for \texttt{t0} and rewrites every
+later use of \texttt{t1} to say \texttt{t0} instead, so \texttt{t2 = t0 * t1} becomes
+\texttt{t2 = t0 * t0}. And now \texttt{t1} is defined and never used, which is the
+cue for the pass after next: \emph{dead-code elimination}\index{dead-code elimination} deletes the line, and the
+redundant addition is gone. What a person saw at a glance and a tree could not see at
+all, three mechanical passes found by sliding down a list and comparing lines.
+
+One quiet thing is worth stopping on, because it is the kind of soundness argument
+that only holds in a language built for it. Collapsing two computations into one is
+safe here even when the computation \emph{allocates} --- two calls that each build a
+fresh heap object become one call whose single object is shared. In most languages
+that is a bug waiting to happen: share an object, mutate it through one name, and the
+other name sees the change. Lark is safe from this because its values are immutable
+and its equality is by value, not by address. Nothing can mutate a shared object, so aliasing is
+unobservable; and no program can ask whether two values live at the same address, so
+sharing is undetectable. The pass leans on both facts. Weaken either --- add a
+mutable value, expose an address --- and this pass would quietly start producing
+wrong programs. It does not, because the language does not let it.
+
+
+\section{Dead code elimination}
+
+The pass just used in passing deserves its own look, because it is the one that has
+to know the future. Deleting an instruction is only safe if the value it computes is
+never read again --- and ``never again,'' in a program full of branches and jumps,
+is not something you can read off the line in front of you. You have to look at every
+path the program might take from here and ask whether any of them reads this value.
+
+That question has a name, \emph{liveness}\index{liveness analysis}: a value is \emph{live} at a point if some
+path forward from that point uses it before overwriting it, and \emph{dead}
+otherwise. Answering it means treating the function not as a list but as a graph ---
+the \emph{control-flow graph}\index{control-flow graph}, whose nodes are the basic blocks of
+Chapter~\ref{ch:ir} and whose edges are the jumps between them. Liveness flows
+\emph{backward} along that graph: a value is live at the end of a block if it is live
+at the start of any block you can jump to, and the pass pushes that information back
+through each block until it settles. This is the one place in the entire optimizer
+that needs the graph and needs a fixed-point calculation over it; every other pass in
+this chapter is content to walk a block from top to bottom. So we introduce the
+machinery here, use it, and set it down.
+
+With liveness in hand the pass is simple. Any instruction that defines a value, has
+no other effect, and defines something dead --- delete it.
+
+\begin{lstlisting}
+fn f(x):                 fn f(x):
+    t0 = x * x               t2 = x + 1
+    t1 = t0 * x              return t2
+    t2 = x + 1
+    return t2
+\end{lstlisting}
+
+The source computed \texttt{x * x * x} and never used it. \texttt{t2} is returned, so
+it is live; \texttt{t1} feeds nothing live, so it goes; and once \texttt{t1} is gone
+\texttt{t0} feeds nothing either, so it goes too --- which is why the pass iterates,
+each deletion possibly exposing the next. Two guards keep it sound: it never deletes
+a call, because a call might do something the program can observe even if its result
+is thrown away, and it never deletes a write to a top-level global, because a global
+is read from other functions the pass is not looking at. Purity is what makes the
+rest safe to remove: a computation with no effect and no reader has, by definition,
+no way to matter.
+
+
+\section{Inlining}\index{inlining}
+
+The passes so far each clean up what is in front of them. Inlining is different: it
+is the pass whose real value is not what it removes but what it \emph{shows the
+others}. It takes a call to a small function and replaces it with a copy of that
+function's body, parameters filled in with the arguments --- and the point is that
+the body, now sitting in the open at the call site, is exposed to every pass that
+runs after.
+
+\begin{lstlisting}
+fn sq(n : Int) : Int = n * n
+fn f(x : Int) : Int  = x + sq(4)
+\end{lstlisting}
+
+\noindent
+Before inlining, \texttt{sq(4)} is opaque --- a call, and constant folding cannot see
+through a call. After:
+
+\begin{lstlisting}
+fn f(x):                 fn f(x):
+    t0 = call sq(4)          _i0_t0 = 16
+    t1 = x + t0              t0 = _i0_t0
+    return t1                jump .i0_ret
+                         .i0_ret:
+                             t1 = x + t0
+                             return t1
+\end{lstlisting}
+
+Inlining pasted \texttt{n * n} in with \texttt{n} bound to \texttt{4}, giving
+\texttt{4 * 4}, and \emph{then} constant folding --- which could do nothing while the
+call stood in the way --- reached in and turned it into \texttt{16}. That is the
+whole argument for the pass. On its own it removes only the overhead of a call and a
+return; its worth is that const-fold, copy propagation, CSE, and dead-code
+elimination all run again afterward and now see a bigger straight-line stretch to
+work on. It is the pass that feeds the others.
+
+It also leaves a mess, and the mess is worth naming rather than hiding. The inlined
+body arrives wrapped in scaffolding --- a copy \texttt{t0 = \_i0\_t0} and a jump to
+the very next line --- because the mechanism that splices a body in has to turn the
+callee's \texttt{return} into ``assign the result here and continue,'' and it does so
+bluntly. The TAC passes do not tidy it; the jump-to-the-next-line and the redundant
+copy survive to the backend, where the peephole pass of Chapter~\ref{ch:backend}
+sweeps them away. Inlining is greedy about opening work up and careless about the
+litter, on the correct theory that something downstream cleans litter for a living.
+Only small, non-recursive functions are inlined --- bodies past a dozen instructions
+are left as calls --- so the pasting cannot run away.
+
+
+\section{Devirtualisation and closure elimination}
+
+Two passes cash in what the types bought. Chapter~\ref{ch:lowering} showed the
+compiler resolving \texttt{show} to a specific function at lowering time, when the
+type was known right there. But not every dispatch is that easy. A call to a trait
+method whose implementer is not obvious on the spot lowers to a \emph{dispatch stub}\index{dispatch stub}
+--- a little function that reads the argument's constructor tag at run time and
+jumps to the right implementation. \emph{Devirtualisation}\index{devirtualisation} is the pass that removes
+that run-time question when the answer is, after all, statically knowable.
+
+\begin{lstlisting}
+fn go(n : Int) : String =
+  describe(Blue)
+\end{lstlisting}
+
+\noindent
+The argument \texttt{Blue} is built right there. Its constructor is not a mystery, so
+the tag test the stub would perform is a foregone conclusion:
+
+\begin{lstlisting}
+fn go(n):                fn go(n):
+    t0 = alloc Blue          t0 = alloc Blue
+    t1 = call describe(t0)   t1 = call describe$Color(t0)
+    return t1                return t1
+\end{lstlisting}
+
+The generic \texttt{describe} became \texttt{describe\$Color}, the concrete
+implementation, called directly. The pass earns this without access to the trait
+tables at all --- it works on flat code, which no longer remembers there were traits.
+It recognises the dispatch stub by its shape, a tag read followed by a chain of
+\texttt{tag == 'Red'}, \texttt{tag == 'Blue'} tests each jumping to an arm that calls
+some \texttt{describe\$Type}, and reconstructs the tag-to-implementation map by
+reading the stub's own body. Then, at any call whose argument was allocated with a
+known tag in the same block, it looks the answer up and rewrites the call. And ---
+the theme again --- the direct call it produces is now something the inliner can
+inline, which the dispatch stub never was.
+
+\emph{Closure elimination}\index{closure elimination} does the same trick one level up, for functions rather
+than methods. A closure that never escapes --- built, called, and discarded without
+being stored or returned --- does not need to exist as a heap object at all.
+
+\begin{lstlisting}
+fn f(x : Int) : Int =
+  let add = fn(y : Int) => y + x in
+  add(10)
+\end{lstlisting}
+
+\noindent
+Chapter~\ref{ch:lowering} lowered this to a heap-allocated closure record and an
+indirect call through it. When the closure never leaves the function, all of that
+apparatus is waste:
+
+\begin{lstlisting}
+fn f(x):                     fn f(x):
+    clos0 = closure(f$lam0; x)   _c0_t1 = 10 + x
+    t1 = clos0(10)               ...
+    return t1                    return t1
+\end{lstlisting}
+
+The closure allocation and the indirect call are gone; the lifted body, \texttt{y +
+x} with \texttt{y} bound to \texttt{10}, is spliced straight in as \texttt{10 + x}.
+An allocation avoided and an indirect call turned direct, for a closure the program
+could not tell the difference about. This is the pass that repays the heap cost of
+Chapter~\ref{ch:lowering}'s closure conversion wherever the closure was local enough
+not to need it --- and, run against the corpus, it is the pass that most reduces heap
+traffic, because higher-order code makes short-lived closures constantly.
+
+
+\section{Loop-invariant code motion}
+
+Here is a pass that is present, correct, and, on every Lark program ever written,
+does nothing at all. It is worth including for just that reason.
+
+The idea is textbook.\index{loop-invariant code motion}\index{LICM|see{loop-invariant code motion}} A \emph{loop-invariant} computation is one inside a loop whose
+inputs do not change from one turn of the loop to the next --- so it computes the
+same value every time, uselessly. The optimization is to \emph{hoist} it: move it out
+of the loop, above the entry, where it runs once and the loop reads the cached
+result. To find such computations you first have to find the loop, which in a
+control-flow graph means finding a \emph{back-edge}\index{back-edge} --- a jump from a block back to
+one that dominates it, closing a cycle --- and the invariant instructions are the
+ones inside that cycle whose inputs are all defined outside it.
+
+Lark's control-flow graphs have no back-edges. They never can. A functional language
+does not repeat work by looping back; it repeats work by \emph{calling itself}, and a
+recursive call is an ordinary call instruction, not a jump that closes a cycle in the
+graph. Every function Lark lowers is a directed \emph{acyclic} graph of blocks --- an
+\texttt{if} fans out and rejoins, a \texttt{match} branches forward, nothing ever
+loops back. So the pass that looks for cycles finds none, and hoists nothing, on
+every program in the corpus, at every optimization level.
+
+Why keep it? Because it is correct, and correctness is cheap to keep. The pass is a
+faithful dominator-based loop finder; it is exercised on a synthetic control-flow
+graph built to contain a real back-edge, where it hoists the invariant and leaves the
+variant in place, just as the textbook says. It sits in the pipeline as a
+capability the language does not currently exercise --- a working answer to a
+question Lark's own programs never ask. There is a small honesty in shipping a pass
+that does nothing and saying so, rather than either pretending it earns its place or
+deleting the one piece of the optimizer that would come alive the day the language
+grew a loop.
+
+
+\section{Sweeping to a fixpoint}
+
+The passes are ordered, and the order matters, because each one makes work for the
+others. Devirtualisation exposes a direct call; the inliner inlines it; inlining
+exposes a constant expression; folding collapses it; the collapse leaves a dead
+temporary; elimination removes it. Run the passes once, top to bottom, and you catch
+the first round of this. But the first round creates new opportunities the passes
+already went by. So the optimizer does not run them once. It runs the full sequence,
+checks whether the program changed, and if it did, runs them all again ---
+\emph{sweeping} until a pass over everything changes nothing, the program having
+reached a shape where no pass has anything left to do. That settled shape is a
+\emph{fixpoint}\index{fixpoint}.
+
+Watch it collapse a higher-order call to nothing. \texttt{twice} applies its function
+argument twice; \texttt{go} passes it \texttt{inc}:
+
+\begin{lstlisting}
+fn twice(f : (Int) -> Int, x : Int) : Int = f(f(x))
+fn inc(n : Int) : Int = n + 1
+fn go(x : Int) : Int = twice(inc, x)
+\end{lstlisting}
+
+\noindent
+Lowered, \texttt{go} builds a closure for \texttt{inc} and calls \texttt{twice}
+through it --- a call, a closure, and two indirect applications. Optimized to a
+fixpoint, stripped of its scaffolding, \texttt{go} is:
+
+\begin{lstlisting}
+fn go(x):
+    ...          x + 1
+    ...          (that) + 1
+    return ...
+\end{lstlisting}
+
+No call to \texttt{twice}, no closure for \texttt{inc}, no indirect application ---
+just \texttt{x} plus one, plus one. No single sweep could reach this. The first
+inlines \texttt{twice}, which exposes the closure it was handed; the next eliminates
+that closure, which exposes the two applications of \texttt{inc}; the next inlines
+those. Each sweep peels one layer, and only the accumulation reaches the floor. A
+counter caps the sweeping at eight, a safety net against a pathological program whose
+opportunities never quite run out; in practice the corpus settles in two or three.
+Stopping early would only leave optimization undone --- never break anything --- and
+that asymmetry is the reason the loop is safe to bound: every pass either
+shrinks the program or opens it up by a strictly bounded amount, so the process
+cannot spin forever and cannot go wrong by stopping.
+
+The scaffolding this leaves --- the copies and the jumps-to-the-next-line the
+listing above elides --- is real, and it is not this chapter's to remove. It goes to
+the backend.
+
+
+\section{Levels}
+
+Every programmer has typed \texttt{-O2} and never asked what it selects. Here is the
+whole of it. An optimization level\index{optimization level} is nothing but a named set of passes, and the
+compiler switches on just the ones the level lists:
+
+\begin{center}
+\begin{tabular}{ll}
+\textbf{Level} & \textbf{What it turns on} \\
+\hline
+\texttt{-O0} & nothing --- the code as lowered, untouched \\
+\texttt{-O1} & const-fold, copy propagation, algebraic simplify, CSE, DCE \\
+\texttt{-O2} & the above, plus inlining, devirtualisation, LICM \\
+\texttt{-O3} & the above, plus closure elimination \\
+\texttt{-O4} & the above, plus the backend's register allocator and peephole \\
+\end{tabular}
+\end{center}
+
+\texttt{-O0} is not a degenerate case; it is the \emph{ruler}. With no pass enabled
+the optimizer returns the code just as Chapter~\ref{ch:lowering} lowered it, and
+that untouched output is the reference every other level is checked against: an
+optimized build must produce, on every program in the corpus, byte-for-byte the same
+program output as its \texttt{-O0} build. The passes may rewrite the code however
+they like; they may not change what it computes. \texttt{-O0} is what ``the same''
+means.
+
+Two honesties about the higher levels. The first: \texttt{-O2} and \texttt{-O3} are
+where the eight-pass sweep does its work, and their gain over \texttt{-O1} is the
+inlining and closure elimination that open code up. But \texttt{-O3}'s bundle names a
+few passes --- unboxing, fusion, arena reuse --- that are declared and not yet
+written, so at present \texttt{-O3} is \texttt{-O2} plus closure elimination and
+nothing more. The names are reservations, not features, and it would be a small
+dishonesty to let the table imply otherwise. The second: \texttt{-O4} is where a
+program finally gets meaningfully \emph{faster} rather than merely smaller, and the
+reason is that its additions are not TAC passes at all --- they are a graph-colouring
+register allocator\index{register allocation} and an assembly-level peephole\index{peephole optimization}, both of which live in the backend
+of Chapter~\ref{ch:backend}. The TAC passes of this chapter take about a fifth of the
+static instructions out of a program. The backend's allocator, keeping hot values in
+registers instead of shuttling them to memory each turn of a recursion, takes better
+than a third off the instructions a program actually runs. This chapter cleans; the
+next one, with the clean code this one hands it, is where the speed is.

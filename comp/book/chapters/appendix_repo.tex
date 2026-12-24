@@ -1,0 +1,84 @@
+%% A Map of the Code
+\chapter{A Map of the Code}
+\label{app:repo}
+
+The companion repository is three independent trees, one per part. This appendix
+says what is in each and in what order to read it. Every tree has the same five or
+six top-level names, so learning one is learning all three:
+
+\begin{center}
+\begin{tabular}{ll}
+\textbf{name} & \textbf{what it holds} \\
+\hline
+\lstinline!oracle/! & the slow, readable Python reference \\
+\lstinline!lark/! & the subject of the part, written in Lark \\
+\lstinline!samples/! & the programs the harnesses run \\
+\lstinline!harness/! & the differentials that hold one against the other \\
+\lstinline!tests/! & the corpus the harnesses draw on \\
+\lstinline!Makefile! & the commands, with \lstinline!make help! listing them \\
+\lstinline!README.md! & the entry point, and where to start reading \\
+\end{tabular}
+\end{center}
+
+\noindent Start each tree at its \lstinline!README.md!, run \lstinline!make help!
+to see its targets, and read \lstinline!oracle/! before \lstinline!lark/!, because
+the Python says plainly what the Lark then says in the language under test.
+
+\section{\texttt{self/}}
+
+The self-hosting strand answers Part~\ref{part:selfhost}'s question --- can a
+language build itself? Its \lstinline!oracle/! is the reference compiler in Python:
+\lstinline!lexer.py!, \lstinline!parser.py!, \lstinline!infer.py!, the type
+representation \lstinline!ty.py!, the evaluator \lstinline!cek.py!, and the C
+emitter \lstinline!emit_c_ast.py!, together with a C runtime the emitted code links
+against. Its \lstinline!lark/! is the same compiler rewritten in Lark, file for file:
+\lstinline!lex.lark!, \lstinline!parse.lark!, \lstinline!infer.lark!,
+\lstinline!types.lark!, \lstinline!cek.lark!, \lstinline!emit_c.lark!. The nine
+programs in \lstinline!samples/! are what both compilers are made to agree on, and
+\lstinline!harness/! holds the per-stage differentials and the two bootstrap
+scripts. This is the tree to read first, because the other two assume the compiler
+it builds.
+
+\section{\texttt{optimize/}}
+
+The optimization strand answers Part~\ref{part:optimize}'s question --- can the
+compiler be made fast without changing what a program means? It stands entirely on
+its own, with its own \lstinline!oracle/! and its own Lark \lstinline!lark/!, both
+carrying machinery the self-hosting strand has no need of: a three-address
+intermediate form (\lstinline!tac.lark!), a lowering onto it (\lstinline!lower.lark!),
+the optimizer itself (\lstinline!opt.lark!), and a back end that emits C from the
+lowered form (\lstinline!emit_tac_c.lark!). The oracle mirrors each of these in
+Python. Its \lstinline!harness/! is where \lstinline!opt_difftest.py! lives --- the
+check that an optimized program computes what the un-optimized one did --- and where
+the fixpoint is reproduced.
+
+\section{\texttt{prove/}}
+
+The proof strand answers Part~\ref{part:prove}'s question --- what can the language
+actually promise? --- and it is shaped differently from the other two, because its
+subject is a verifier rather than a compiler. Its \lstinline!oracle/! is the checker,
+grown from the type inferencer into one that discharges refinement obligations. Its
+\lstinline!fixtures/! are the seventy-five refinement programs, each safe program
+paired with the mutant that should fail. Its \lstinline!harness/! holds the three
+adversarial programs of Appendix~\ref{app:method}. And it carries a second body of
+work the others do not: \lstinline!lark-formal/!, the machine-checked metatheory ---
+the type system's soundness written as a proof and checked by \lstinline!lcore/!, the
+small proof kernel that certifies it. This is the tree where the language stops
+testing itself and starts proving things, about programs and then about itself.
+
+\section{Deliberate duplication}
+
+The same lexer appears in \lstinline!self/! and \lstinline!optimize/!. The same
+oracle files recur across the trees. This repetition is on purpose, and it is worth
+saying why, because a software engineer's first instinct is to factor it out.
+
+The trees are not modules of one system; they are three artifacts, each meant to be
+opened, read, and run on its own, by a reader who may never look at the other two. A
+reader who came only for the optimizer should not have to clone the self-hosting
+strand to get a lexer, and should not have to hold two directories in their head to
+follow one differential. Sharing the lexer through a common library would make the
+repository smaller and every tree harder to read alone. The book chose the reader
+over the byte count. Nothing here is a shared dependency: each tree is a complete
+thing, and the cost of that --- a lexer written down more than once --- is a cost the
+book pays on purpose.
+

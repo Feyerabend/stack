@@ -1,0 +1,54 @@
+%% Foreword
+\chapter*{Foreword}
+\addcontentsline{toc}{chapter}{Foreword}
+\markboth{Foreword}{}
+
+The previous volume built a language from the silicon up: a machine, a lexer, a
+parser, a type checker, an interpreter, a compiler. It ended with a language
+called Lark that worked, and a proof that its type system meant something. This
+book is about what happened next, and it is about three questions that only
+become askable once a language exists.
+
+\emph{Can it build itself?} \emph{Can it be made fast without changing what it
+means?} \emph{And what, in the end, can it promise?}
+
+That previous volume has a name, and the debt this book owes it is best paid by
+using it. It is \emph{The Language Stack} (Code Crafting no.~4), which builds Lark
+once, all the way down --- machine, lexer, parser, type system, interpreter,
+compiler, and the proof that the type checker is not lying. If what you want is
+that ground-up construction, that is the book to read, and this one will send you
+back to it by name where the ground it laid is load-bearing.
+
+It is a bridge, though, not a gate. This book stands on its own. A reader who has
+never opened \emph{The Language Stack} is owed nothing more than the two-page tour
+of Lark in the introduction, and may begin there; a reader who has read it arrives
+already at home, and may skim the openings. Nothing here assumes you built the
+first compiler alongside us --- only that you are willing to watch a second one
+get built, and then to watch it be held to account.
+
+The three questions are three strands, and they are independent. Self-hosting
+(Part~\ref{part:selfhost}), optimization (Part~\ref{part:optimize}), and proof
+(Part~\ref{part:prove}) share a language and a method, but not a plot. You may read
+any one of them without the other two. A reader who cares only how a compiler comes
+to optimize its own source can start at Part~\ref{part:optimize}; a reader who came
+for the proofs can begin at Part~\ref{part:prove} and treat what precedes it as
+reference. The book is built to be entered from any of its three doors, and only
+the third opens onto new country --- the first two are a programmer's home ground,
+and they are there to walk you to it.
+
+A word on how this was made. Like no.~4, the book and the code were written in
+coöperation with an AI, used as a tireless pair-programmer and a first-draft
+machine --- and, more usefully than either, as an adversary that never tired of
+asking whether a green number had ever been watched to fail. The decisions are the
+author's, and so are the errors; several of the errors are described in these pages
+rather than sanded off, because a book about proving programs correct that hid its
+own mistakes would be committing the first mistake it warns against. Where the
+machine was wrong we say so; where it was right about something we had gotten
+wrong, we say that too.
+
+A last, practical note. This is not a published book. It is a working document,
+PDF only, and it will change --- the code it describes is a live repository, and the
+prose is kept true against it rather than frozen ahead of it. Treat a page number
+as provisional and a claim as checkable: everything asserted here is something a
+program in the companion repository will confirm or contradict for you. That is the
+point of the book, and the subject of its appendices.

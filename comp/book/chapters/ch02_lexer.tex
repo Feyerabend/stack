@@ -1,0 +1,344 @@
+%% The Lexer, Written in Its Own Language
+\chapter{The Lexer, Written in Its Own Language}
+\label{ch:lexer}
+
+The first thing a compiler does is the easiest thing to describe and the first
+place a port can go wrong: it turns a flat string of characters into a list of
+words. Lark's lexer, in Python, is 400 lines of loop and character comparison.
+Rewriting it in a purely functional language with no mutable variables is the
+first real test of whether Lark can hold a compiler at all.
+
+It is a good first test just because nothing in it is clever. There is no
+algorithm here to get wrong, no data structure worth arguing about. If the port
+is hard, the difficulty is not in the lexer --- it is in the language, and we
+want to find that out on the cheapest component in the compiler rather than the
+most expensive one.
+
+What the exercise turns up, and what the rest of Part~\ref{part:selfhost} will keep turning up, is
+this: the functional lexer is not harder than the imperative one. It is
+\emph{differently shaped}. And the shape is not a matter of taste --- it is
+forced, in a way you can point at, by two features of the type system.
+
+
+\section{What a lexer does}
+
+A lexer\index{lexer} is a function from text to a list of tokens. That is the
+whole job.
+
+The input is a string --- a flat sequence of characters, in which \texttt{let} is
+not a keyword and \texttt{1} is not a number, because nothing in a string is
+anything yet; it is bytes in a row. The output is a list of
+\emph{tokens}\index{token}: the smallest units the rest of the compiler is
+willing to think about. Each token records what \emph{kind} of thing it is, the
+exact text it was made from, and where in the source it was found.
+
+\begin{lstlisting}
+    source:   let x = 1 in x + 2
+
+    tokens:   LET    1 1   "let"
+              NAME   1 5   "x"
+              ASSIGN 1 7   "="
+              INT    1 9   "1"
+              IN     1 11  "in"
+              NAME   1 14  "x"
+              PLUS   1 16  "+"
+              INT    1 18  "2"
+              EOF    1 19  ""
+\end{lstlisting}
+
+Three details in that dump matter more than they look.
+
+The token keeps its \textbf{text}, not just its kind. \texttt{INT} is not enough;
+the parser will want to know it was \texttt{1} and not \texttt{2}. So a token
+carries the slice of source it came from, verbatim --- and for a string literal
+that means the quotes and the un-interpreted escapes come along too. The lexer
+does not decide what an escape means. It decides only where the literal ends.
+
+The token keeps its \textbf{position}: a line and a column of its first
+character. Nothing downstream needs this in order to compute anything. It exists
+so that when the type checker refuses a program in Chapter~\ref{ch:types}, it can say
+\emph{where}. Position is the compiler's only apology for failing, and it is
+threaded from here to the end.
+
+And the list ends with \texttt{EOF}. Not because the parser could not ask whether
+the list is empty, but because a sentinel means the parser can always look at the
+next token without first checking that there is one --- a check paid for once, in
+one place, instead of everywhere.
+
+There is one rule of judgement, and it is the only one: the lexer takes the
+\textbf{longest match}\index{maximal munch}. Reading \texttt{=} it does not stop;
+it looks at the next character, and if that is another \texttt{=} the token is
+\texttt{EqEq} and not two assignments \cite{aho2006compilers}. Reading
+\texttt{123.45} it takes the whole number --- but reading \texttt{123.}, with no
+digit after the dot, it takes \texttt{123} and leaves the dot behind. Every such
+decision is a place where two implementations can quietly differ, which is why we
+are going to compare them character for character.
+
+
+\section{The problem: no mutable cursor}
+
+Here is the Python. A lexer object owns a position, a line and a column, and it
+walks:
+
+\begin{lstlisting}[language=Python]
+def _advance(self) -> str:
+    ch = self.source[self.pos]
+    self.pos += 1
+    if ch == "\n":
+        self.line += 1
+        self.col = 1
+    else:
+        self.col += len(ch.encode("utf-8"))
+    return ch
+\end{lstlisting}
+
+\noindent
+The three assignments are the lexer. Everything else in the file is a decision
+about \emph{when} to call this.
+
+Lark has no assignment. There is no \texttt{self}, no field to update, no
+statement that can make \texttt{pos} mean something other than what it meant on
+the line above. A name, once bound, stays bound to that value for the rest of its
+scope, and that is not a restriction the language relaxes for compiler authors.
+
+The replacement is mechanical, and it is the single idiom the entire port is built
+out of: \textbf{make the state a value, and return the new one}. A function that
+would have mutated the cursor instead takes a cursor and gives a cursor back.
+
+\begin{lstlisting}
+type Pos = | P of Int, Int, Int  (* offset, line, col *)
+impl Copy for Pos = {}
+
+fn adv(src : String, st : Pos) : Pos =
+  let p = pos_of(st) in
+  if string_index(src, p) == 10
+    then P(p + 1, line_of(st) + 1, 1)
+    else P(p + 1, line_of(st), col_of(st) + 1)
+\end{lstlisting}
+
+\noindent
+Line for line, it is the same lexer. The \texttt{if} is the same \texttt{if}; the
+branch that saw a newline still resets the column and bumps the line. What has
+changed is only \emph{where the answer goes}. Python writes it into the object it
+was called on; Lark hands it back to the caller, who must now do something with
+it. The mutation has not disappeared. It has been made visible in the type.
+
+That visibility has a price, and the price is paid on the caller's side. Python's
+reader functions can consume characters and then look at \texttt{self.pos} to see
+where they ended up --- the loop and the cursor share a variable, so there is
+nothing to carry. In Lark, every function that consumes anything must hand back
+two things, what it read and where it now is, and the caller must name both. So
+the lexer's central type is not a token; it is a token \emph{and} a cursor:
+
+\begin{lstlisting}
+(* a token, and the state after it *)
+type Lexed = | Lexed of Token, Pos
+\end{lstlisting}
+
+\noindent
+and every reader in the file --- numbers, strings, names, symbols --- returns one.
+The main loop then reads as what it actually is, a fold threading a value
+through:
+
+\begin{lstlisting}
+fn tokenize(src : String, n : Int, st : Pos) : List(Token) =
+  let st2 = skip(src, n, st) in
+  if pos_of(st2) >= n then
+    Cons(Tok(KEof, "", line_of(st2), col_of(st2)), Nil)
+  else
+    match lex_step(src, n, st2) with
+    | Lexed(tok, st3) => Cons(tok, tokenize(src, n, st3))
+    end
+\end{lstlisting}
+
+Beside the Python:
+
+\begin{lstlisting}[language=Python]
+def tokenize(self) -> list[Token]:
+    tokens: list[Token] = []
+    while True:
+        tok = self._next()
+        tokens.append(tok)
+        if tok.kind == TK.EOF:
+            break
+    return tokens
+\end{lstlisting}
+
+\noindent
+The \texttt{while} became a recursion and the \texttt{append} became a
+\texttt{Cons}. Those are the changes everybody expects and nobody learns anything
+from. The change worth noticing is \texttt{st2} and \texttt{st3}. In Python there
+is one cursor and it is never named at the call site, because it lives in
+\texttt{self} and every function reaches in. In Lark the cursor is named at every
+point it changes, and the names form a chain the type checker will not let you
+break. You cannot forget to advance --- the position you would have to pass on is
+a value you would have to invent. You cannot advance twice by accident, because
+the second advance would need a cursor nobody gave you.
+
+That is the whole trade. Imperative code shares a cursor and trusts you to update
+it exactly once. Functional code makes you pass it, and cannot be lied to. The
+bug where a lexer spins forever because one path forgot \texttt{self.pos += 1}
+does not have a shape in Lark.
+
+One awkwardness shows up here and never quite goes away. \texttt{Pos} is a
+three-field ADT with three accessor functions, where a tuple would obviously do
+--- and Lark has tuples. But Lark's \texttt{let} binds a single name and cannot
+destructure, so \texttt{let (p, l, c) = adv(...)} is not something you can write;
+a multi-value return has to be taken apart with a \texttt{match}, and a
+\texttt{match} at every cursor step would drown the file. Wrapping the three
+fields in a named type with accessors buys the readability back. It is not
+elegance; it is a small limitation of the language, paid for in three lines of
+boilerplate. It is named here because a truthful report of a port is largely a
+list of things like this.
+
+
+\section{Affine types get in the way, once}
+
+Lark is \emph{affine}\index{affine types}: a value may be used at most once
+\cite{wadler1990linear, tov2011practical}. Bind a list to a name, pass it to a
+function, and the name is spent --- you may not pass it again. The rule exists so
+that the compiler knows statically when a value's last use has happened, and
+therefore when its memory can be reclaimed without a garbage collector.
+Chapter~\ref{ch:emitter} is where that promise is cashed. Here it is only a rule to obey.
+
+You would expect it to make this chapter miserable. Threading a cursor through
+two hundred call sites is just the pattern an at-most-once rule ought to
+punish: \texttt{st} is read by \texttt{pos\_of}, then by \texttt{line\_of}, then by
+\texttt{col\_of} --- three uses of one name in one expression. In fact the lexer
+never fights it, and the reason is the design decision that makes the entire port
+survivable:
+
+\begin{lstlisting}
+impl Copy for Pos = {}
+\end{lstlisting}
+
+\noindent
+\texttt{Copy}\index{Copy trait} is the escape hatch, and it is not a loophole. It
+is the rule applied faithfully. Affinity is about resources: things that can be
+consumed, freed, invalidated. An \texttt{Int} is not a resource, and neither is a
+triple of them. Copying one costs a machine word and leaves nothing behind to
+free, so a type built only from such things may declare itself \texttt{Copy}, and
+the at-most-once rule stops applying to its values. \texttt{Pos} is three
+\texttt{Int}s. \texttt{Token} is a kind, a string and two \texttt{Int}s. Both are
+\texttt{Copy} --- so the cursor can be read three times in a line, the source
+string can be handed to every function in the file, and none of it is a fight.
+
+The lexer therefore meets affinity exactly once, and not where you would look for
+it. The rule does not merely count uses along a path; it \textbf{sums uses across
+the branches of a \texttt{match}}. Two arms that each use \texttt{x} once
+constitute two uses of \texttt{x}, even though only one arm can ever run. The
+checker is being conservative in the direction that costs the programmer, because
+it will not track which branch was taken.
+
+For \texttt{Copy} data this is invisible. For the one thing in the language that
+can never be \texttt{Copy}, it is not. That thing is \texttt{IO}: the value
+representing the right to perform an effect, threaded through a program by hand,
+and unique on purpose --- if you could copy it you could print in two worlds. So
+this does not typecheck:
+
+\begin{lstlisting}
+match result with
+| Ok(toks) => print(io, dump(toks))  (* io used here *)
+| Err(msg) => print(io, msg)         (* ...and here  *)
+end
+\end{lstlisting}
+
+\noindent
+and the complaint is affine, not type. Both arms are individually correct.
+Together they spend \texttt{io} twice.
+
+The fix is a discipline rather than a workaround, and it is the shape of every
+\texttt{main} in this book: \textbf{compute the string purely, print it once}.
+
+\begin{lstlisting}
+let out = match result with
+          | Ok(toks) => dump(toks)
+          | Err(msg) => msg
+          end in
+print(io, out)
+\end{lstlisting}
+
+\noindent
+Effects get pushed to the edge, and the middle of the program stays a function.
+This is what it means to say a language ``encourages'' purity: not encouragement
+--- the alternative does not compile. The lexer is \emph{pure}; it builds the
+entire token list and returns it, and only \texttt{main} touches the world. That
+was not a stylistic choice. It is the only program the affine checker would
+accept.
+
+It is fair to call the summing-across-arms rule a wart, and we will. It is
+stricter than it needs to be: a checker that understood the arms are exclusive
+would take both programs above. That checker is not the one we have, and the
+frozen oracle implements the one we have. So the idiom stands, it is written down
+here, and it will be back --- in Chapter~\ref{ch:evaluator}, where the evaluator has to print, and
+again in Chapter~\ref{ch:fixpoint}, where the bootstrap compiler must either emit C or report a
+type error, and cannot do both, and therefore does neither until it knows which.
+
+
+\section{The differential test}
+
+The lexer is done when it cannot be distinguished from the Python one. Not when
+it looks right, and not when its tests pass, because both of those are opinions
+about the lexer held by the person who wrote it.
+
+\texttt{make lextest}, in the \texttt{self} strand, does this. For every
+\texttt{.lark} file in the corpus it runs \texttt{self/oracle/lexer.py} over the
+source, and separately runs \texttt{self/lark/lex.lark} --- as a Lark program,
+interpreted --- over the same source. Both are asked to serialise their token list
+in one shape, one token to a line:
+
+\begin{center}
+\texttt{KIND\ \ line\ \ col\ \ escaped-text}
+\end{center}
+
+\noindent
+and the two streams must be equal, line for line, byte for byte. When they are
+not, the harness prints a diff.
+
+That serialisation is the load-bearing decision in the test, and it is worth
+being explicit about why. Everything on the line is something the two lexers
+could disagree about --- and everything left \emph{off} the line is something they
+are then free to disagree about undetected. Print only kinds, and every column is
+untested. Print the text unescaped, and a token containing a newline ends the
+line early, so a whole family of string-literal bugs becomes invisible. The rule
+for building a differential is: put on the line everything the component is
+responsible for, and nothing it is not. The lexer is responsible for kind, text,
+line and column, so all four go on the line --- and the escaping is defined
+identically on both sides, so that it cannot itself become the difference.
+
+The corpus is every \texttt{.lark} file in the strand's tests and samples,
+\emph{and the compiler's own source}. That last clause is the one that matters.
+The lexer's first serious input is itself; and by the end of Part~\ref{part:selfhost} the corpus
+also holds a parser, a type checker, an evaluator and a code generator, all
+written in Lark, all of them thousands of lines. The corpus grows every time the
+compiler does, and each new component immediately becomes a test of every
+component before it. Today the pinned result is
+
+\begin{center}
+\texttt{lextest}: \textbf{52 ok, 0 fail, 0 skip}
+\end{center}
+
+\noindent
+and the number on the left will keep moving as the compiler grows. The number in
+the middle is the invariant. (An earlier pin said 46, which was true when the
+compiler was a single module; a count is a fact about the corpus, not about the
+lexer. \texttt{self/harness/BASELINES.md} records what each number was when it
+was last measured, so that we notice when one stops being re-measured.)
+
+This is the first place the method pays, and it pays at once: the port had bugs,
+and every one of them was found by a diff rather than by a reading. But it also
+pays in a way that is easy to miss. Consider what has actually been established.
+Not that the Lark lexer is correct --- we have no independent account of what
+correct would mean. What has been established is that the two lexers agree on the
+longest match for every construct in fifty-two real programs, including the
+compiler itself, down to the column of every token. Those lexers were written in
+different languages, with different control flow, at different times, by someone
+who had forgotten most of the first by the time they wrote the second. Independent
+agreement of that kind is evidence.
+
+It is not proof, and Chapter~\ref{ch:bootstrap} has already shown how it fails: when both sides
+are wrong in the same place, agreement tells you nothing. It is here, in
+the lexer, that this actually happened --- over a single non-ASCII character.
+Which is why the column in that dump is a byte offset, and why the Python you saw
+earlier says \texttt{self.col += len(ch.encode("utf-8"))} where any reasonable
+lexer would say \texttt{+= 1}. It says that because the port made us look.

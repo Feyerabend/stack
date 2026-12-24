@@ -1,0 +1,171 @@
+%% The Lark Language
+\chapter{The Lark Language}
+\label{app:lark}
+
+A reference, not a tutorial: everything the programs in this book use, in one
+place. It assumes you have met the language already --- the introduction's two-page
+tour, or the programs as they went by --- and want the rules written down.
+
+\section{Syntax}
+
+Lark's syntax is delimiter-based: blocks close with a keyword (\texttt{end}), not
+with indentation, so structure lives in the grammar and layout carries no meaning.
+The productions below are the core; lexical detail (the spelling of a digit, an
+identifier's character set) is omitted where it is obvious.
+
+\begin{lstlisting}[style=prog]
+program    = module_decl { import_decl } { top_decl }
+module_decl = "module" Name
+import_decl = "import" Name [ "exposing" "(" name_list ")" ]
+top_decl   = [ "export" ] decl
+
+decl       = fn_decl | let_decl | type_decl
+           | trait_decl | impl_decl
+
+fn_decl    = "fn" name [ "[" bounds "]" ]
+             "(" [ params ] ")" [ ":" type ] "=" expr
+let_decl   = "let" name [ ":" type ] "=" expr
+type_decl  = "type" Name { name } "=" type_body
+trait_decl = "trait" Name { name } "=" "{" { method } "}"
+impl_decl  = "impl" Name { atom_type } "for" atom_type
+             "=" "{" { method } "}"
+
+expr       = let_expr | if_expr | match_expr
+           | lambda_expr | infix_expr
+let_expr   = "let" name [ ":" type ] "=" expr "in" expr
+if_expr    = "if" expr "then" expr "else" expr
+match_expr = "match" expr "with"
+             { "|" pattern "=>" expr } "end"
+lambda_expr = "fn" "(" [ params ] ")" "=>" expr
+infix_expr = unary { op unary }
+apply_expr = atom { "(" [ args ] ")" }
+
+type       = atom_type "->" type | atom_type
+atom_type  = Name | Name "(" type { "," type } ")"
+           | name | "()" | "(" type ")"
+           | "(" type "," type { "," type } ")"
+type_body  = type
+           | "|" Name [ "of" type ]
+             { "|" Name [ "of" type ] }
+
+pattern    = "_" | literal | name
+           | Name [ "(" pattern { "," pattern } ")" ]
+           | "(" pattern { "," pattern } ")"
+
+op         = "+" | "-" | "*" | "/"
+           | "==" | "!=" | "<" | "<=" | ">" | ">="
+           | "and" | "or"
+\end{lstlisting}
+
+\noindent Two lexical conventions do real work and are worth stating. An identifier
+that begins with a lowercase letter (\texttt{name}) is a variable or function; one
+that begins with an uppercase letter (\texttt{Name}) is a type or a constructor. The
+distinction is not a style rule, it is how the parser tells \texttt{Cons(x)}, a
+constructor applied, from \texttt{f(x)}, a function called, without a symbol table.
+Comments are \texttt{(*~\ldots~*)} and nest.
+
+\section{Types}
+
+Lark is statically typed with Hindley--Milner\index{Hindley--Milner} inference. You may write a type
+signature and it is checked; where you omit one, it is reconstructed, and the
+reconstruction is principal --- the most general type the code admits. A function
+with a full signature may recurse at that signature, including polymorphically, which
+is a subtlety that cost the type checker a chapter to get right
+(Chapter~\ref{ch:types}).
+
+\emph{Algebraic data types}\index{algebraic data type} are declared with \texttt{type}, as a choice between
+named constructors, each optionally carrying fields: \texttt{type List a = Nil |
+Cons of a, List(a)}. A type may take parameters (\texttt{a} above), which makes it
+polymorphic. Values are taken apart by pattern matching, and a \texttt{match} is
+checked for a shape it does not cover.
+
+\emph{Affine use}\index{affine types} is the rule that sets Lark apart. A value may be used \emph{at
+most once} --- referenced, or passed on, but not both --- so that the moment a value
+is consumed the space it occupied can be reclaimed, with no garbage collector and no
+surprise pauses. All of Part~\ref{part:prove}'s ambition rests on this
+discipline being cheap to enforce, and it is enforced in the type system. The escape
+is the \texttt{Copy} trait\index{Copy trait}: a type that is \texttt{Copy} holds values that may be
+used freely, because copying them is trivial and reclaiming them needs no care.
+Integers, booleans, floats, and strings are \texttt{Copy}; a user type is made
+\texttt{Copy} by an empty \texttt{impl}, as \texttt{impl Copy for List(Int) = \{\}},
+which the programs in this book do wherever a value is read more than once.
+
+\emph{Traits} name a set of methods a type can implement, and \emph{bounds} on a
+function's type parameters (the \texttt{[Copy a]} in a signature) require them. In
+the language as this book uses it, trait bounds are recorded and dispatched at run
+time rather than resolved statically, which is a simplification worth knowing about
+and no obstacle to any program here.
+
+\section{Built-ins}
+
+Every primitive the language provides, with its type in Lark notation (\texttt{->}
+associates to the right, so \texttt{IO -> String -> IO} is a function of two
+arguments). These are the only names in scope before any declaration.
+
+\begin{center}
+\begin{tabular}{lll}
+\textbf{primitive} & \textbf{type} & \textbf{does} \\
+\hline
+\texttt{print} & \texttt{IO -> String -> IO} & write a line \\
+\texttt{read} & \texttt{IO -> (IO, String)} & read a line \\
+\texttt{read\_all} & \texttt{IO -> (IO, String)} & read all input \\
+\texttt{show} & \texttt{a -> String} & any value to text \\
+\hline
+\texttt{int\_to\_float} & \texttt{Int -> Float} & widen \\
+\texttt{float\_to\_int} & \texttt{Float -> Int} & truncate \\
+\texttt{float\_to\_bits} & \texttt{Float -> Int} & raw bits \\
+\texttt{int\_to\_string} & \texttt{Int -> String} & \\
+\texttt{float\_to\_string} & \texttt{Float -> String} & \\
+\hline
+\texttt{int\_abs} & \texttt{Int -> Int} & \\
+\texttt{float\_abs} & \texttt{Float -> Float} & \\
+\texttt{float\_sqrt} & \texttt{Float -> Float} & \\
+\texttt{float\_floor} & \texttt{Float -> Float} & \\
+\texttt{float\_ceil} & \texttt{Float -> Float} & \\
+\hline
+\texttt{string\_length} & \texttt{String -> Int} & \\
+\texttt{string\_index} & \texttt{String -> Int -> Int} & codepoint at \\
+\texttt{string\_slice} & \texttt{String -> Int -> Int -> String} & substring \\
+\texttt{char\_to\_string} & \texttt{Int -> String} & codepoint to text \\
+\texttt{string\_to\_int} & \texttt{String -> Result(Int, String)} & parse \\
+\texttt{string\_to\_float} & \texttt{String -> Result(Float, String)} & parse \\
+\end{tabular}
+\end{center}
+
+\noindent \texttt{show} is the one primitive that works at every type; it is how a
+value of any shape becomes printable. The string primitives are the ones self-hosting
+forced into being --- a lexer cannot be written in a language that cannot look inside
+a string --- and their story, and the reason a codepoint is an \texttt{Int}, is
+Appendix~\ref{app:oracle}. Indices and codepoints are \texttt{Int}; a parse that can
+fail returns a \texttt{Result}, never a thrown error, because Lark does not throw.
+
+\section{What Lark does not have}
+
+The absences are deliberate, and each buys something.
+
+\emph{No mutation.} There is no assignment and no mutable cell. A ``changed'' value
+is a new value, and the old one is untouched --- which is what lets the compiler
+reason about a program by substituting equals for equals, and what the third
+part of the book depends on.
+
+\emph{No exceptions.} A computation that can fail says so in its type, by returning a
+\texttt{Result}\index{Result type}. There is no invisible second exit from a function, so a type
+signature is the complete contract, and \texttt{string\_to\_int} handing back
+\texttt{Result(Int, String)} is the language refusing to lie about what it might do.
+
+\emph{No modulo.} The operators stop at \lstinline!+ - * /!; there is no \texttt{\%}.
+Integer division truncates, and a remainder is written \lstinline!n - n / d * d! ---
+which is why \texttt{divides} in the introduction's program asks its question the way
+it does. The omission is not principled so much as unpaid-for; it simply never earned
+its place.
+
+\emph{No separately compiled modules.} A file is a \texttt{module} and may
+\texttt{import} another, but the unit of compilation is the whole program. There is
+no linking of independently built objects, and so no question of two modules
+disagreeing about a type across a compilation boundary.
+
+\emph{No zero-argument functions.} A function takes at least one argument. A
+computation that takes none is a value --- there are no side effects to make its
+evaluation interesting --- and \texttt{let} is how you name a value. In a language
+where nothing happens on the side, a function of no arguments and the constant it
+would return are the same thing, so the language keeps only the constant.

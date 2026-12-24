@@ -1,0 +1,463 @@
+% =============================================================
+%  LARK BUILDS ITSELF
+%  Self-Hosting, Optimization, and Proof
+%  (companion volume to The Language Stack)
+% =============================================================
+
+\documentclass[11pt,a4paper,twoside]{book}
+
+% Trim size: 170mm x 220mm. Bleed: 5mm on all edges.
+\usepackage{geometry}
+\geometry{
+    paperwidth=180mm,
+    paperheight=230mm,
+    inner=35mm,
+    outer=30mm,
+    top=25mm,
+    bottom=30mm,
+    headheight=14pt,
+    footskip=12mm
+}
+
+\usepackage[english]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\hypersetup{pageanchor=true}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{mdframed}
+\usepackage{amsthm}
+\usepackage{bussproofs}
+\usepackage{tikz}
+\usepackage{libertine}
+\usepackage{pifont}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{enumerate}
+\usepackage{listings}
+\usepackage{tabularx}
+\usetikzlibrary{positioning,arrows.meta}
+\usetikzlibrary{positioning, shapes.multipart, arrows.meta, calc}
+\usetikzlibrary{automata}
+\usepackage{verbatim}
+\usepackage{fancyhdr}
+\usepackage{tocloft}
+\usepackage{imakeidx}
+\usepackage{idxlayout}
+\usepackage{titlesec}
+\usepackage{endnotes}
+\usepackage{marginnote}
+\usepackage{xcolor}
+\usepackage{framed}
+\usepackage{graphicx}
+\usepackage{pdfpages}  % prepend cover.pdf as page 1 (built first by the Makefile)
+%\usepackage{pdfx}  % conflicts with tectonic date handling
+\usepackage[protrusion=true]{microtype}
+\setlength{\emergencystretch}{2.5em}
+\tolerance=800
+\hbadness=1200
+\widowpenalty=10000
+\clubpenalty=10000
+\usepackage{caption}
+\captionsetup{font=small}
+\usepackage{afterpage}
+\usepackage[scaled]{inconsolata}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage{morewrites}
+\usepackage[nolinks]{qrcode}
+
+% ---- Companion code URL (update here if the host moves) ----
+\newcommand{\codeurl}{https://github.com/Feyerabend/stack}
+
+% ---- Code listing style ----
+% One consolidated style. Fixed font size AND baseline (via \fontsize) so line
+% spacing is uniform regardless of tall glyphs; columns=fixed for true monospace
+% alignment. Source lines are kept short (~58 cols) so listings rarely wrap; where
+% a line is still too long, breaklines wraps it at whitespace and shows a small
+% continuation arrow --- which does nothing when a line fits, and flags where to
+% shorten when it does not.
+\definecolor{lightgraybg}{gray}{0.98} % subtle
+\lstset{
+    basicstyle=\fontsize{8pt}{10pt}\ttfamily\selectfont,
+    columns=fixed,
+    keepspaces=true,
+    showstringspaces=false,
+    tabsize=4,
+    frame=tb,
+    framesep=4pt,
+    framerule=0.5pt,
+    backgroundcolor=\color{lightgraybg},
+    aboveskip=1.1em,
+    belowskip=1.1em,
+    xleftmargin=2pt,
+    keywordstyle=\bfseries,
+    commentstyle=\itshape,
+    breaklines=true,
+    breakatwhitespace=true,
+    breakautoindent=true,
+    breakindent=1.5em,
+    postbreak=\mbox{\textcolor{gray}{$\hookrightarrow$}\space},
+}
+
+% Assembly language definition (6502 / RISC-V style)
+\lstdefinelanguage{asm}{
+    morecomment=[l]{;},
+    morecomment=[l]{\#},
+    morekeywords={LDA,LDX,LDY,STA,STX,STY,TAX,TAY,TXA,TYA,
+                  INX,INY,DEX,DEY,INC,DEC,
+                  ADC,SBC,CMP,CPX,CPY,
+                  AND,ORA,EOR,ASL,LSR,ROL,ROR,BIT,
+                  JMP,JSR,RTS,RTI,BEQ,BNE,BCC,BCS,BMI,BPL,BVC,BVS,
+                  PHA,PLA,PHP,PLP,CLC,SEC,CLI,SEI,CLV,CLD,SED,NOP,BRK,
+                  li,la,mv,add,addi,sub,subi,mul,div,
+                  lw,sw,lb,sb,lh,sh,
+                  beq,bne,blt,bge,bltu,bgeu,
+                  jal,jalr,ret,call,
+                  sll,srl,sra,slli,srli,srai,
+                  and,or,xor,andi,ori,xori,
+                  lui,auipc,
+                  ecall,ebreak},
+    sensitive=false,
+}
+
+% ---- Lark listing language + refinement-gallery styles -------------
+% Used by the worked-verdict galleries in the refinement / adversary /
+% measures chapters.  Programs render with keywords bold (inheriting the
+% global \lstset); verdicts render verbatim in a green- or red-ruled box.
+\definecolor{okgreen}{RGB}{18,102,72}
+\definecolor{failred}{RGB}{163,50,42}
+\definecolor{accentviolet}{RGB}{74,68,150}
+\definecolor{okbg}{RGB}{231,244,237}
+\definecolor{failbg}{RGB}{250,235,232}
+
+\lstdefinelanguage{lark}{
+    morekeywords={fn,let,in,if,then,else,match,with,end,type,measure,
+                  module,of,and,or,not,true,false},
+    sensitive=true,
+    morecomment=[s]{(*}{*)},
+    morestring=[b]",
+}
+\lstdefinestyle{prog}{language=lark}
+\lstdefinestyle{vok}{language={},keywordstyle={},commentstyle={},
+    backgroundcolor=\color{okbg},frame=l,framerule=1.4pt,rulecolor=\color{okgreen}}
+\lstdefinestyle{vfail}{language={},keywordstyle={},commentstyle={},
+    backgroundcolor=\color{failbg},frame=l,framerule=1.4pt,rulecolor=\color{failred}}
+
+% Gallery helpers: a per-case header, a coloured verdict label, the mutant
+% marker, and a left-ruled takeaway box.
+\newmdenv[topline=false,bottomline=false,rightline=false,
+    linewidth=2pt,linecolor=accentviolet,
+    innerleftmargin=10pt,innertopmargin=6pt,innerbottommargin=6pt,
+    leftmargin=0pt,rightmargin=0pt,skipabove=9pt,skipbelow=4pt,
+    backgroundcolor=lightgraybg]{takeaway}
+\newcommand{\case}[3]{% number, kicker, title
+    \bigskip
+    \noindent{\footnotesize\bfseries\textcolor{accentviolet}{#1}\enspace
+        \textcolor{gray}{\MakeUppercase{#2}}}\par\nopagebreak
+    \noindent{\large\bfseries #3}\par\nopagebreak\vspace{3pt}}
+\newcommand{\vlabel}[2]{% colour, text
+    \smallskip\noindent{\footnotesize\bfseries\textcolor{#1}{\MakeUppercase{#2}}}%
+    \par\nopagebreak\vspace{2pt}}
+\newcommand{\thelie}{\textcolor{failred}{\ding{55}}\ \textbf{The lie.}\ }
+
+\makeindex[columns=2, title=Index, intoc]
+
+\newcommand{\candidate}[2]{#1}
+
+\renewcommand{\labelitemi}{\scalebox{0.8}{$\bullet$}}
+
+\renewcommand{\ttfamily}{\footnotesize\fontfamily{lmtt}\selectfont}
+
+% ---- PDF metadata ----
+\hypersetup{
+    pdftitle={Lark Builds Itself: Self-Hosting, Optimization, and Proof},
+    pdfauthor={Set Lonnert},
+    pdfsubject={Programming Languages, Compilers},
+    pdfkeywords={programming languages, compilers, virtual machines, type theory, lark},
+    pdfproducer={LaTeX},
+    pdfcreator={tectonic},
+    pdfcreationdate={D:20260101},
+    pdfmoddate={D:20260101},
+}
+\hypersetup{
+    colorlinks=false,
+    pdfborder={0 0 0}
+}
+
+\cftsetpnumwidth{1.5em}
+\cftsetrmarg{2.8em}
+
+% ---- Chapter/section title formats ----
+% Headings are set flush-left and ragged, and never hyphenate: a long title
+% wraps at a word boundary rather than breaking a word across lines. (Matches
+% the printed companion's heading look.)
+\newcommand{\headnohyphen}{\raggedright\hyphenpenalty=10000\exhyphenpenalty=10000}
+\titleformat{\chapter}[display]
+    {\normalfont\Large\bfseries\headnohyphen}
+    {\chaptername\ \thechapter}{16pt}{\huge}
+
+\titleformat{\section}
+    {\normalfont\large\bfseries\headnohyphen}
+    {\thesection}{1em}{}
+
+\titleformat{\subsection}
+    {\normalfont\normalsize\bfseries\headnohyphen}
+    {\thesubsection}{1em}{}
+
+% ---- End-notes helper ----
+\newcommand{\clearendnotes}{\setcounter{endnote}{0}}
+\newcommand{\chapterendnotes}{
+    \begingroup
+    \renewcommand{\enotesize}{\small}
+    \parindent 0pt
+    \parskip 1ex
+    \theendnotes
+    \endgroup
+    \clearendnotes
+}
+
+% ---- Exercise environment ----
+\newcounter{exercise}[chapter]
+\renewcommand{\theexercise}{\thechapter.\arabic{exercise}}
+
+\newenvironment{exercise}[1][]{
+  \refstepcounter{exercise}
+  \noindent\textbf{\theexercise}\ifstrempty{#1}{}{:\ #1}
+}{
+  \vspace{10pt}
+}
+
+% ---- Theorem environments ----
+\newtheorem{definition}{Definition}
+\newtheorem{example}{Example}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+
+% ---- Headers and footers ----
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE]{\leftmark}
+\fancyhead[RO]{\rightmark}
+\fancyfoot[C]{\thepage}
+\renewcommand{\sectionmark}[1]{\markright{\thesection\ #1}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\renewcommand{\chaptermark}[1]{%
+    \ifnum\value{chapter}=0
+        \markboth{#1}{}
+    \else
+        \markboth{\thechapter.\ #1}{}
+    \fi
+}
+\setlength{\headheight}{14pt}
+
+% ---- Stub marker (remove \stub calls as chapters get written) ----
+\newenvironment{stub}
+  {\begin{mdframed}[linewidth=0.5pt,linecolor=gray,backgroundcolor=lightgraybg,
+                    innertopmargin=6pt,innerbottommargin=6pt]%
+   \small\textsc{stub} --- }
+  {\end{mdframed}}
+
+\bibliographystyle{apalike}
+
+
+\begin{document}
+
+% ============================================================
+%  FRONT COVER (prepended as page 1)
+%  cover.pdf is a separate one-page build (cover.tex, same 180x230mm
+%  page size); the Makefile builds it before main.pdf so this include
+%  resolves. Including only the static cover here keeps the book's own
+%  hyperlinks, TOC, and index intact — pdfpages would flatten them if
+%  the whole book were merged the other way round.
+% ============================================================
+\includepdf[pages=1,fitpaper=true]{cover.pdf}
+
+% ============================================================
+%  BLANK PAGE
+% ============================================================
+\newpage
+\thispagestyle{empty}
+\vspace*{\fill}
+\vspace*{\fill}
+
+% ============================================================
+%  HALF-TITLE PAGE
+% ============================================================
+\newpage
+\thispagestyle{empty}
+\vspace*{\fill}
+\hspace*{1.2cm}
+\begin{minipage}[t]{0.5\textwidth}
+    \vspace{4.5em}
+    \textbf{Code Crafting} \\
+\end{minipage}
+\vspace*{\fill}
+
+
+% ============================================================
+%  BLANK PAGE
+% ============================================================
+\newpage
+\thispagestyle{empty}
+\vspace*{\fill}
+\vspace*{\fill}
+
+
+% ============================================================
+%  TITLE PAGE
+% ============================================================
+\newpage
+\thispagestyle{empty}
+\vspace*{\fill}
+\hspace*{1.2cm}
+\begin{minipage}[t]{0.7\textwidth}
+    \footnotesize{\textit{A companion to Code Crafting no.\ 4,\\ The Language Stack}}
+    \vspace{4.5em} \\
+    \large{\textbf{Lark Builds Itself:\\[0.3em]Self-Hosting, Optimization, and Proof}} \\
+    \vspace{0.5em} \\
+    \textbf{Set Lonnert \\ with AI Coöperation} \\
+\end{minipage}
+\vspace*{\fill}
+
+
+% ============================================================
+%  VERSO PAGE
+% ============================================================
+\newpage
+\pagenumbering{gobble}
+\vspace*{\fill}
+
+\noindent
+\small{All trademarks are the property of their respective owners.}\\
+
+\noindent
+\small{Cover illustration in: Rudbeck, Olof the Younger. c. 1693--1710.
+The Book of Birds (also known as Entomologia et Ornithologia).
+Watercolour manuscript. Uppsala University Library.} \textit{\small{An illustration of the woodlark.}}\\
+\noindent % 
+\small{\href{http://urn.kb.se/resolve?urn=urn:nbn:se:alvin:portal:record-103375}{http://urn.kb.se/resolve?urn=urn:nbn:se:alvin:portal:record-103375}}\\
+\small{The work is marked with Public Domain Mark 1.0 Universal}\\
+
+
+\noindent
+\small{To the extent possible under law, Set Lonnert has waived all copyright
+and related or neighbouring rights to this work, using the Creative Commons
+CC0 1.0 Universal Public Domain Dedication.}\\
+\textbf{\small{This work is marked with CC0 1.0 Universal.\\
+To view a copy of this license, visit:}}\\
+\small{\href{https://creativecommons.org/publicdomain/zero/1.0/}{https://creativecommons.org/publicdomain/zero/1.0/}}\\
+
+\noindent
+A companion volume to \textit{Code Crafting no.\ 4: The Language Stack ---
+From Silicon to Semantics} (BoD, ISBN 978-91-8134-438-7).\\
+
+\noindent
+Author:~Set~Lonnert~2026\\
+AI Support:~Multiple~large~language~models\\
+Not for print. PDF only.
+
+
+% ============================================================
+%  TABLE OF CONTENTS
+% ============================================================
+\newpage
+\thispagestyle{empty}
+\pagenumbering{gobble}
+\tableofcontents
+\cleardoublepage
+\thispagestyle{empty}
+
+
+% ============================================================
+%  FRONT MATTER
+% ============================================================
+\frontmatter
+\input{chapters/foreword}
+\flushbottom
+
+
+% ============================================================
+%  MAIN MATTER
+% ============================================================
+\mainmatter
+
+\input{chapters/introduction}
+
+
+% ============================================================
+%  PART I — A LANGUAGE THAT BUILDS ITSELF
+% ============================================================
+\part{A Language That Builds Itself}
+\label{part:selfhost}
+
+\input{chapters/ch01_bootstrap}
+\input{chapters/ch02_lexer}
+\input{chapters/ch03_parser}
+\input{chapters/ch04_types}
+\input{chapters/ch05_evaluator}
+\input{chapters/ch06_emitter}
+\input{chapters/ch07_fixpoint}
+\input{chapters/interlude1}
+
+
+% ============================================================
+%  PART II — THE SAME MEANING, FASTER
+% ============================================================
+\part{The Same Meaning, Faster}
+\label{part:optimize}
+
+\input{chapters/ch08_ir}
+\input{chapters/ch09_lowering}
+\input{chapters/ch10_passes}
+\input{chapters/ch11_backend}
+\input{chapters/ch12_selfopt}
+\input{chapters/interlude2}
+
+
+% ============================================================
+%  PART III — WHAT THE MACHINE CAN PROMISE
+% ============================================================
+\part{What the Machine Can Promise}
+\label{part:prove}
+
+\input{chapters/ch13_correctness}
+\input{chapters/ch14_checker}
+\input{chapters/ch15_metatheory}
+\input{chapters/ch16_refinement}
+\input{chapters/ch17_adversary}
+\input{chapters/ch18_measures}
+\input{chapters/interlude3}
+
+
+% ============================================================
+%  CONCLUSION
+% ============================================================
+\input{chapters/conclusion}
+
+
+% ============================================================
+%  APPENDICES
+% ============================================================
+\appendix
+\input{chapters/appendix_lark}
+\input{chapters/appendix_method}
+\input{chapters/appendix_oracle}
+\input{chapters/appendix_repo}
+
+
+% ============================================================
+%  BACK MATTER
+% ============================================================
+\backmatter
+\bibliography{references}
+\addcontentsline{toc}{chapter}{Bibliography}
+
+\cleardoublepage
+\phantomsection
+\addcontentsline{toc}{chapter}{Index}
+\printindex
+
+\end{document}

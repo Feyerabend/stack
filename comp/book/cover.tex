@@ -1,0 +1,88 @@
+% =============================================================
+%  FRONT COVER — Lark Builds Itself
+%  (companion volume to Code Crafting no. 4, The Language Stack)
+%
+%  Flat single-page cover, PDF only — no spine, no back, no bleed
+%  apparatus. Page size matches main.tex (180 x 230 mm) so the
+%  cover can be prepended to main.pdf as page 1.
+% =============================================================
+
+\documentclass[10pt]{article}
+
+\usepackage{geometry}
+\geometry{
+    paperwidth=180mm,
+    paperheight=230mm,
+    margin=0pt
+}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{ebgaramond}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+% ── Colour palette (shared with the no. 4 cover) ────────────────────
+% Background — pale celadon
+\definecolor{warmcream}{RGB}{226,238,228}
+% Primary text
+\definecolor{darkink}{RGB}{26,34,28}
+% Forest green (top band)
+\definecolor{forest}{RGB}{48,78,60}
+% Mid forest (subtitle)
+\definecolor{forestmid}{RGB}{72,108,82}
+% Sage (accent rules)
+\definecolor{amber}{RGB}{78,130,96}
+
+\pagestyle{empty}
+\pagecolor{warmcream}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\topskip}{0pt}
+
+\begin{document}
+
+\noindent
+\begin{minipage}[t][230mm][s]{180mm}
+
+  % ── Top forest band ──
+  {\setlength{\fboxsep}{0pt}\colorbox{forest}{%
+    \begin{minipage}[t][26mm][s]{180mm}%
+      \vfill
+      \noindent\hspace*{\fill}{\color{warmcream}\small\textit{A companion
+      to Code Crafting no.\ 4}}\hspace*{12mm}%
+      \par\vfill
+    \end{minipage}%
+  }}%
+
+  % ── Title block ──
+  \vspace*{12mm}
+  \hspace*{12mm}%
+  \begin{minipage}{156mm}
+    {\fontsize{27}{33}\selectfont\color{darkink}%
+      \textbf{Lark Builds Itself}}\\[4pt]
+    {\fontsize{13}{17}\selectfont\color{forestmid}%
+      Self-Hosting, Optimization, and Proof}
+  \end{minipage}
+
+  \vspace*{6mm}
+  \hspace*{12mm}%
+  \textcolor{amber}{\rule{156mm}{0.45pt}}
+
+  \vspace*{5mm}
+  \hspace*{12mm}%
+  \begin{minipage}{156mm}
+    {\normalsize\color{darkink}\textbf{Set Lonnert}}\\[1pt]
+    {\small\color{darkink}\textit{with AI Co\"{o}peration}}
+  \end{minipage}
+
+  % Woodlark anchored to the bottom edge
+  \vfill
+  \noindent\includegraphics[width=180mm, height=140mm,
+    keepaspectratio=false]{woodlark.jpeg}%
+
+\end{minipage}
+
+\end{document}

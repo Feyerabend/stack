@@ -1,0 +1,204 @@
+%% Proving the Language
+\chapter{Proving the Language}
+\label{ch:metatheory}
+
+Here is the claim, and it is not a small one: \emph{every} program Lark's type
+checker accepts will run without getting stuck. Not most. Not the ones we
+tested. Every one --- including the ones nobody has written yet. This chapter is
+how such a thing is stated, how much of it a machine has actually sealed, and
+where the sealing met a wall worth being plain about --- because the truthful
+version of the claim is more interesting than the clean one, and it is that
+version the machine checks.
+
+The claim is not proved by running programs. It is proved once, about the
+language itself, by writing the language's rules down as objects the proof
+checker of Chapter~\ref{ch:checker} can read, and then handing it a proof it
+verifies the way it verifies any other term. Four files hold the development ---
+\texttt{lark-typing}, \texttt{lark-subst}, \texttt{lark-step}, and
+\texttt{lark-preservation}, about a thousand lines together, in
+\lstinline!prove/lark-formal/!. What follows is their shape, told for a reader
+who does not read inference rules for a living.
+
+
+\section{Progress and preservation}
+
+The classical way to prove a language never jams splits the promise in two. The
+first half is \emph{progress}\index{progress}: a well-typed program is either already a finished
+value, or it can take another step of evaluation --- it is never stuck partway,
+holding an expression that is neither an answer nor able to move. The second half
+is \emph{preservation}\index{preservation}: when a program does take a step, its type does not change
+underneath it. Chain the two and the guarantee is complete. A well-typed
+program can always step (progress), and what it steps to is well-typed again
+(preservation), so it can step once more, and once more, until it arrives at a
+value --- and it never, at any point along the way, reaches a stuck state,
+because a stuck state is what progress rules out. That is type soundness\index{type soundness},
+and it is the theorem this chapter is about.
+
+Now the part that stops resembling a textbook.
+Preservation, here, is not proved at all --- because it cannot be stated as
+something with content to prove. The expressions in the formalisation are encoded
+\emph{well-typed by construction}\index{well-typed by construction}: a term is not first written down and then
+checked against a type, the way the compiler does it; instead the only way to
+build the object at all is to build a typing derivation, so an object of type
+``expression of type \texttt{t}'' \emph{is} a proof that it has type \texttt{t}.
+The step relation is written to carry a type on both ends --- it relates an
+expression of type \texttt{t} to another expression of type \texttt{t} --- and so
+a step that changed a program's type is not a step the proof checker will accept
+you writing down. Preservation is not a lemma that was proved; it is a sentence
+that could not be made false. The type discipline of the checker in
+Chapter~\ref{ch:checker} enforces it before there is anything to argue.
+
+Progress is where the wall is. The full statement --- \emph{every} well-typed
+closed term is either a value or can step --- is the one part of the classical
+theorem this development does \emph{not} mechanise in general, and the reason is
+specific enough to name. Proving it the textbook way means recursion on the
+shape of an arbitrary expression, and at several cases the proof needs to look at
+a term of some context and refine that context to the empty one --- to use, mid
+proof, the fact that the term is closed. That refinement of a type index is an
+operation the proof checker cannot perform; it is a known edge of the tool, and
+a general progress proof runs straight into it. So the development does something
+narrower and truthful instead. It proves progress \emph{constructively for the
+cases that matter}: it exhibits, as actual checked terms, a witness that each
+kind of value is already done, and a witness that each reduction rule --- a
+function meeting its argument, an \texttt{if} meeting \texttt{true}, a
+\texttt{let} binding a finished value --- does fire and produce a next state.
+And it proves the theorem that stands in for progress in a small language: that
+evaluation is \emph{sound} --- if a closed term evaluates to something, that
+something is a value, never a stuck expression wearing a value's clothes. That
+last one is a real proof, by recursion on the evaluation, and the checker signs
+it.
+
+The gap between ``proved for every term'' and ``proved for the values and every
+reduction rule, plus evaluation soundness'' is not nothing, and this chapter is
+not going to pretend it away. It is the difference between a theorem and a very
+well-supported claim, and the difference is a limit of the proof checker, not of
+the language. Naming it is the price of the trust the rest of the chapter asks
+for.
+
+
+\section{Formalising Lark}
+
+To prove anything about Lark you must first \emph{write Lark down} --- turn the
+running language into a mathematical object the checker can read --- and every
+choice made in that writing-down is a place where the object could drift from the
+language it claims to describe. So the drift has to be named.
+
+The object is small on purpose. Types are \texttt{Int}, \texttt{Float},
+\texttt{Bool}, \texttt{String}, unit, and the function arrow, and nothing else
+carries a type variable. That is not a simplification snuck past the reader; it
+is where the formalisation deliberately begins. The polymorphism and the
+unification of Chapter~\ref{ch:types} run \emph{before} this layer and are
+finished by the time it starts: the model takes as its input the program as it
+looks after inference has resolved every type variable to a ground type, so
+Algorithm~W\index{Algorithm W} is not re-proved here --- its output is the raw material. A context is
+a de~Bruijn list, a variable a count of how many binders to step outward, which is
+the same bookkeeping the checker of Chapter~\ref{ch:checker} uses internally. And
+an expression is one of nine forms --- the literals, a variable, a lambda, an
+application, a \texttt{let}, an \texttt{if} --- each corresponding one-to-one with
+a case of the inference pass, a correspondence the source files spell out line by
+line so that a reader can audit the match by eye.
+
+Three things the real language has are absent from the model, and each is a
+seam worth marking. There are no user-defined data types and no \texttt{match} ---
+the fragment is the functional core, not all of the surface syntax. There is no
+affine tracking in these four files; the discipline that each value is used once,
+which Chapter~\ref{ch:types} built into the type checker, lives in a separate
+proof layer of its own and is not folded into the soundness result here. And the
+evaluation relation is a hand-written small-step machine that mirrors the CEK
+evaluator of Chapter~\ref{ch:evaluator} rule by rule --- call the function, then
+the argument, then substitute --- but it is a re-description of that evaluator, not
+the evaluator itself. Nothing forces the two to agree except the care that wrote
+them to, and the correspondence tables that let a reader check the writing. The
+model is a faithful fragment. It is not the compiler, and the chapter's last
+section is about the distance between them.
+
+
+\section{The proof, in \texttt{lcore}}
+
+The development has a spine, and it is worth seeing the order, because each piece
+holds up the next. It begins with the least glamorous and most load-bearing lemma
+in all of type theory: \emph{substitution}\index{substitution lemma}. When a function meets its argument,
+evaluation replaces the parameter, everywhere it occurs in the body, with the
+argument --- and the lemma that has to hold is that doing so lands you at a
+well-typed term of the right type. In this encoding that means: given a body
+that is well-typed in a context extended by one binding, and a value to fill that
+binding, produce a well-typed term in the smaller context. Most cases are
+routine. The lambda case is not, and it was the hard knot of the development:
+substituting under a binder means lifting the surrounding values
+past a newly bound variable, and an early attempt stalled on that very shift.
+It was resolved by generalising the lemma to substitute into \emph{any} output
+context rather than only the empty one, and by leaning on a single primitive,
+provided by the proof checker itself, that shifts de~Bruijn indices --- one of the
+trusted operations Chapter~\ref{ch:checker} named. With substitution in hand the
+rest follows its shape.
+
+On top of substitution sits the step relation --- eight rules, and no more. Four
+of them do real work: a function applied to a value reduces by substitution; an
+\texttt{if} on \texttt{true} takes its first branch and on \texttt{false} its
+second; a \texttt{let} whose value is finished substitutes it into the body. The
+other four are bookkeeping --- the congruence rules that say ``evaluate here
+first'': step the function before applying it, step the argument once the
+function is a value, step an \texttt{if}'s condition before choosing a branch,
+step a \texttt{let}'s value before binding it. Those four are what make the machine
+\emph{call-by-value}\index{call-by-value} and left-to-right, and they are the entire operational
+character of Lark, written as eight lines a person can hold in their head.
+
+Above the single step comes its reflexive-transitive closure --- reduce in zero
+or more steps --- and above that a big-step evaluation relation built from it,
+and at the top the one theorem the development proves in full generality:
+evaluation soundness. Read as a term, its statement is \emph{if \texttt{e}
+evaluates to \texttt{v}, then \texttt{v} is a value}, and its proof is a
+recursion over the evaluation with two cases --- if the term was already a value,
+hand that fact straight back; if it took a step and then evaluated, pass along
+what the recursion already established. Two cases, a few lines, and the checker
+accepts it. That is the shape of it: a hard substitution lemma at the
+bottom, a small operational semantics in the middle, and a short clean theorem at
+the top that the middle exists to support.
+
+
+\section{What is still trusted}
+
+A proof buys you certainty about one thing by spending trust on others, and the
+worth of the proof is in knowing where the spending went. Draw the boundary of
+the trusted base\index{trusted base} plainly, from the outside in.
+
+\begin{itemize}
+\item \textbf{The model is a fragment.} What is proved is proved about the
+functional core of Lark with ground types --- no \texttt{match}, no user data
+types, no affine layer. Extend the language and the proof does not automatically
+follow.
+\item \textbf{The model's fidelity is argued, not proved.} That the formal step
+relation is the real evaluator of Chapter~\ref{ch:evaluator}, and the formal
+typing rules the real inference of Chapter~\ref{ch:types}, rests on the
+correspondence tables and on care --- a reader can check the match, but no theorem
+enforces it.
+\item \textbf{The runtime is not verified.} The C the compiler emits, and the C
+compiler beneath it, are trusted just as Chapter~\ref{ch:fixpoint} left them.
+The proof is about Lark's rules, not about the machine that ultimately runs them.
+\item \textbf{The proof checker is trusted.} Everything rests on the small kernel
+of Chapter~\ref{ch:checker} being correct --- and on its labelled escape hatches,
+one of which, the index-shifting primitive, this development uses in its
+substitution lemma. The trusted base is small and it is read, but it is trusted.
+\item \textbf{Universal progress is argued, not mechanised.} As the first section
+set out: the values and every reduction rule are certified, and evaluation
+soundness is proved, but the statement quantified over \emph{every} well-typed
+term meets a limit of the checker and stops there.
+\end{itemize}
+
+That is a longer list of caveats than a triumphant chapter would print, and
+printing it is the point. A proof whose trusted base you cannot see is a proof you
+are taking on faith under another name.
+
+\medskip
+One thing has changed since this proof was first filed, and it changes what the
+proof \emph{is for}. It was written as a terminus --- prove the core sound, file
+the certificate, move on. It has since become a foundation. The work of making
+the refinement checker's verdicts trustworthy --- the horizon of
+Chapter~\ref{ch:measures} --- is built as a logical relation\index{logical relation} laid \emph{over} this
+chapter's step relation and its notion of a finished evaluation. The thousand
+lines proved here are not a trophy set beside the rest of the book; they are the
+ground the next proof stands on, and the multi-step reduction and the evaluation
+relation of the previous section reappear there as the load the newer argument is
+allowed to lean its weight against. That is the strongest thing that can be said
+of a proof: not that it closed a question, but that something heavier was later
+set on top of it, and it held.

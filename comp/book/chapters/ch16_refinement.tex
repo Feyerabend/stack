@@ -1,0 +1,329 @@
+%% Proving Programs
+\chapter{Proving Programs}
+\label{ch:refinement}
+
+Type safety is a promise about the language. It says nothing at all about whether
+your sort function sorts. To promise \emph{that}, the type system has to be able
+to say it --- and then to check it. This chapter is about the smallest extension
+to Lark that makes such promises possible: it was built, it runs, and the suite
+that exercises it stands at seventy-five programs. This chapter presents the
+extension itself --- what a refinement type is, what it catches, and how it
+fits the language; Chapter~\ref{ch:adversary} is about what it cost to make its
+verdicts mean something, and Chapter~\ref{ch:measures} follows it into trees.
+
+\section{A type that says more}
+
+In Chapter~\ref{ch:types} a type was a kind of thing. \texttt{Int} was the
+whole numbers; \texttt{List(Int)} was the lists of them; a function type named
+what went in and what came out. A type answered one question about a value ---
+\emph{what shape is it} --- and answered it for every value of that shape at
+once. \texttt{Int} says nothing to tell three apart from thirty from minus one.
+It was never meant to.
+
+A refinement type\index{refinement type} answers a second question: \emph{which ones}. Write
+
+\begin{lstlisting}[style=prog]
+{ v : Int | v >= 0 }
+\end{lstlisting}
+
+\noindent and you have named the whole numbers that are not negative --- the
+same \texttt{Int}, now carrying a condition. Read it left to right the way you
+would say it aloud. The \texttt{v} is a stand-in for the value being described.
+The bar is the word \emph{where}. What follows the bar is the condition that
+value has to meet. \emph{The integers~\texttt{v} where \texttt{v} is at least
+zero.} There is no new arithmetic here --- \texttt{v >= 0} is the comparison a
+child can read --- and there is deliberately no logic notation, no quantifier,
+no symbol you have not seen. The only new thing is that the type system now
+reads the condition and holds the value to it.
+
+That turns out to be enough to say the things a plain type could not. A
+parameter can carry a demand:
+
+\begin{lstlisting}[style=prog]
+fn safe_div(n: Int, d: {v: Int | v != 0}) : Int =
+  n / d
+\end{lstlisting}
+
+\noindent The divisor is not merely an \texttt{Int}; it is an \texttt{Int} the
+caller has promised is not zero, and inside the body the division may be written
+without a second thought, because a caller who could not keep the promise was
+turned away before the program ran. A result can carry a guarantee just as
+easily:
+
+\begin{lstlisting}[style=prog]
+fn length(xs: List(Int)) : {v: Int | v >= 0} =
+  ...
+\end{lstlisting}
+
+\noindent and now whoever calls \texttt{length} may lean on the result being
+non-negative without looking inside, the way you lean on a library you have not
+read. The first is a precondition\index{refinement type!precondition}, the second a postcondition\index{refinement type!postcondition}; the language
+needs no separate word for either, because both are the same idea --- a value
+that arrives already knowing something about itself.
+
+Two things about the condition are worth being plain about, because they are
+what make it more than a comment. The first is that it is not a comment. A note
+in the margin saying \emph{d must not be zero} is checked by nobody; the
+refinement is checked by the compiler, at every call, before the program is
+allowed to exist. The second is that it is not a test. A test that divides and
+watches for a crash checks the one divisor it was handed on the one run you
+gave it. The refinement checks every divisor on every run, and it does so
+without running anything --- the value never has to appear for its condition to
+be enforced.
+
+And when the program does run, the condition is gone. A refinement erases\index{refinement type!erasure}:
+\texttt{\{v: Int | v >= 0\}} compiles to \texttt{Int} and nothing else, no
+hidden field, no guard slipped in at the entry to \texttt{safe\_div}, no cost
+of any kind. The proof happened once, at compile time, and left no residue. The
+machine that runs the program runs plain integers, just as it did before this
+chapter --- which is the appeal of it. An assertion buys its safety at run time,
+with a branch on every call and a failure that arrives in the field, on a user's
+machine, at the worst possible moment. A refinement buys the same safety at
+compile time, for no run-time cost, and collects on the failure at the keyboard,
+before anyone else has seen it.
+
+
+\section{Why this and not full dependent types}
+
+If a type can carry a condition, the obvious next thought is to let it carry
+any condition at all. Why stop at \texttt{v != 0}? Why not \emph{a list that is
+sorted}, \emph{a function that terminates}, \emph{a proof of Fermat's last
+theorem}? A type system rich enough to state those is not a fantasy; it is
+\emph{dependent types}\index{dependent types}, and Lark has one --- the proof checker of
+Chapter~\ref{ch:checker}, where a type may be an arbitrary proposition and a
+program is only well-typed once it carries a proof. The power is real. So the
+question this section owes an answer to is why the refinement checker does not
+simply reach for it.
+
+The answer is a single word: \emph{decidability}\index{decidability}, and the trade it buys is a
+good one. A refinement's condition is confined to a small, well-behaved logic
+--- linear arithmetic\index{linear arithmetic} over the integers, together with equality between terms
+the checker does not look inside. That confinement is not a limitation the
+checker apologises for; it is the design. A logic that small is one a
+machine can decide \emph{on its own}. The programmer writes the condition ---
+\texttt{v >= 0}, \texttt{i < string\_length(s)} --- and the checker finds the
+proof, or finds that there is none, without help. Nobody writes a proof. Nobody
+even sees one.
+
+Set that beside Chapter~\ref{ch:checker} and the difference is the point.
+There, the logic is as strong as mathematics itself, and the price of that
+strength is that the machine can no longer find the proofs --- it can only check
+the ones you supply. Every guarantee is a proof written by hand, line by line,
+and a program is a program with its proofs stapled to it. Here, the logic is
+weak on purpose, and the reward for keeping it weak is that the proofs write
+themselves. One system asks the programmer to prove everything and promises to
+check it; the other asks the programmer to prove nothing and promises to
+prove what it can. They are two ends of the same idea, and the distance between
+them is measured in how much of the work the machine is willing to do.
+
+The weakness is not free, and it is worth naming where it bites. The logic knows
+\texttt{v >= 0} and \texttt{2*v <= w}; it does not know that your sort function
+sorts, not until you hand it a \emph{measure} to reason with, which is the
+subject of Chapter~\ref{ch:measures}. Multiply two unknowns together and the
+arithmetic leaves the fragment the checker can decide, and rather than guess it
+declines --- the failures of Chapter~\ref{ch:adversary} are mostly the checker
+refusing to bluff. The border is drawn where automation ends. Everything the
+machine can settle by itself is inside; everything that would need a human proof
+is out, and out is where Chapter~\ref{ch:checker} begins.
+
+Why make this trade first, before the stronger tool? Because most of the bugs a
+working programmer actually ships are not deep. They are an index one past the
+end, a divisor that can be zero, a value promised and then not delivered. Every
+one of those lives inside the decidable fragment, which means every one of them
+can be caught for the price of writing a condition and none of the price of
+writing a proof. A tool that stops those the day you adopt it, and asks for no
+proofs in return, earns its keep before a tool that can stop anything at the cost
+of a proof on every line. The mountain in Chapter~\ref{ch:checker} is there for
+those who need to climb it. This is the path most programs should take first.
+
+
+\section{What it catches}
+
+A refinement travels with the value, and the checker's whole job is to notice when it
+has been contradicted. Every division raises one \emph{obligation} --- a fact the
+program owes before it may proceed, here that the divisor is non-zero\index{obligation}; every array or
+string index raises another, that the index is in range. These are raised
+automatically; the programmer never writes one. When the checker cannot discharge an
+obligation it does not merely say so --- it prints the \emph{goal} it could not reach
+and the \emph{from} it had to reach it with: the guards you wrote and the contracts in
+scope, set beside the fact they were not enough to establish. The verdicts that follow
+are verbatim output of the refinement checker, which lives in \lstinline!prove/oracle/!
+and rides on the same compiler the earlier chapters built.
+
+Each example is a matched pair --- a program that is safe, and a mutant of it carrying
+one real bug. The seventy-five of them sit in \lstinline!prove/fixtures/!, each safe
+program beside its mutant, and both halves earn their place for opposite reasons. A safe
+program that does \emph{not} check would mean the checker is too weak to use; an unsafe
+one that \emph{does} check would mean it is worse than useless.
+
+\case{01}{Division by zero}{The obligation nobody has to ask for}
+
+Every \texttt{/} owes a proof that its divisor is not zero, contract or no contract. A
+refinement on a parameter is how a function \emph{states} the demand; the caller meets
+it with a literal, a guard, or a contract of its own.
+
+\begin{lstlisting}[style=prog]
+fn safe_div(n: Int, d: {v: Int | v != 0}) : Int =
+  n / d
+
+fn halve(n: Int) : Int =
+  safe_div(n, 2)
+
+fn ratio(n: Int, d: Int) : Int =
+  if d != 0 then safe_div(n, d) else 0
+
+fn scale(n: Int, k: {v: Int | v > 0}) : Int =
+  n / k
+\end{lstlisting}
+
+\vlabel{okgreen}{verdict}
+\begin{lstlisting}[style=vok]
+ok: 4 obligation(s) proved
+\end{lstlisting}
+
+\vlabel{failred}{now the mutant}
+\noindent\thelie Drop the guard from \texttt{ratio}; guard the wrong thing
+(\texttt{d >= 0} lets \texttt{0} through); divide by \texttt{k - 1} where the contract
+only promised \texttt{k > 0}.
+
+\begin{lstlisting}[style=vfail]
+cannot prove: division by zero: d must be non-zero
+    goal: d /= 0
+cannot prove: call to safe_div: argument 'd'
+    goal: $v /= 0
+    from: (d >= 0 and $v == d)
+cannot prove: division by zero: (k - 1) must be non-zero
+    goal: (k - 1) /= 0
+    from: k > 0
+3 of 4 obligation(s) unproved
+\end{lstlisting}
+
+\begin{takeaway}
+Read the \texttt{from} lines. \texttt{d >= 0} really does not rule out zero, and
+\texttt{k > 0} really does not make \texttt{k - 1} non-zero. The checker is not
+guessing --- it is showing the gap.
+\end{takeaway}
+
+\case{02}{Array and string bounds}{An index in range, without computing the length}
+
+The contract on \texttt{char\_at} puts the index in $[0,\ \texttt{string\_length(s)})$.
+The checker cannot evaluate a string's length --- and does not need to. It carries the
+\emph{same} opaque term \texttt{string\_length(s)} out of the guard and into the call,
+and sees that the two agree.
+
+\begin{lstlisting}[style=prog]
+fn char_at(
+  s: String,
+  i: {v: Int | v >= 0 and v < string_length(s)}
+) : Int =
+  string_index(s, i)
+
+fn first_char(s: String) : Int =
+  if string_length(s) > 0 then char_at(s, 0) else 0
+
+fn last_char(s: String) : Int =
+  let n = string_length(s) in
+  if n > 0 then char_at(s, n - 1) else 0
+\end{lstlisting}
+
+\vlabel{okgreen}{verdict}
+\begin{lstlisting}[style=vok]
+ok: 4 obligation(s) proved
+\end{lstlisting}
+
+\vlabel{failred}{now the mutant}
+\noindent\thelie Call \texttt{char\_at(s, 0)} unguarded; guard with a tautology
+(\texttt{string\_length(s) >= 0}); index at \texttt{n} instead of \texttt{n - 1}.
+
+\begin{lstlisting}[style=vfail]
+cannot prove: call to char_at: argument 'i'
+    goal: ($v >= 0 and $v < string_length(s))
+    from: $v == 0
+cannot prove: call to char_at: argument 'i'
+    goal: ($v >= 0 and $v < string_length(s))
+    from: ((n == string_length(s) and n > 0) and $v == n)
+3 of 4 obligation(s) unproved
+\end{lstlisting}
+
+\begin{takeaway}
+The second \texttt{from} is the off-by-one in full: the checker knows \texttt{n > 0}
+and \texttt{\$v == n}, and that is not enough for
+\texttt{\$v < string\_length(s)}. One past the end.
+\end{takeaway}
+
+\medskip
+Those two are toys, chosen small enough to read at a glance. Here is one nobody chose.
+Sweeping the checker across the sample programs in \texttt{self/samples/} turned up a
+\emph{true positive in Lark's own source}:
+
+\begin{lstlisting}[style=prog]
+| Div(a, b) => eval(a) / eval(b)
+\end{lstlisting}
+
+\noindent in \texttt{self/samples/05\_expr.lark}, and again in
+\texttt{self/samples/09\_parser.lark} --- the parser we compiled, optimized,
+self-hosted, and in Chapter~\ref{ch:backend} \emph{ran on a microcontroller}. Nothing
+divides by zero in the sample inputs, so it has never once failed. It had been sitting
+there, well-typed, for the length of this book, and the refinement checker is the
+first thing in the entire stack to notice --- on the first run, without being asked.
+
+\emph{Well-typed does not mean correct}, and the gap is not hypothetical: it is in our
+own code, in a file the reader has already met four times. Note the exact shape of the
+verdict. It is not ``your program is wrong'' but ``I cannot prove this cannot happen''
+--- the more careful claim, and the only one the machine is entitled to make.
+Chapter~\ref{ch:correctness}'s distinction between the two is the setup; this is the
+payoff.
+
+The bug stays. Open \texttt{self/samples/05\_expr.lark} and it is still there, on
+line~28 --- and a latent fault that the last chapter's tool discovers in the first
+chapter's code is worth more as a finding than as a fix.
+
+
+\section{How it fits}
+
+The extension is smaller than the ideas in it make it sound, and it is small for
+one reason: it does not touch the type system it sits on. The inference of
+Chapter~\ref{ch:types} already walks the program once, collecting constraints
+about what type each term must have and solving them by unification. The
+refinement checker adds a second walk of the same shape. Wherever a value with a
+condition flows into a place that demands one --- an argument reaching a refined
+parameter, a body reaching a refined return type, an index reaching an array ---
+the walk emits an \emph{obligation}: a small claim that, given everything known
+at this point in the program, the demanded condition holds. The obligations are
+collected and handed one at a time to the solver. Unification finds
+substitutions; this second pass finds proofs. Same skeleton, a different engine
+at the leaves.
+
+What does not break is the type structure, and this is what keeps the extension
+conservative. Because refinements erase, the inference of Chapter~\ref{ch:types} runs
+first and runs unchanged --- it never sees a condition, only the plain type
+underneath --- and the refinement pass reads its results afterward. A refinement
+never alters what type a term has; it only decides whether that term is allowed
+to stand where it stands. The checker is a layer on top of the type system, not
+a new type system, and a program that fails refinement checking is a
+well-typed program that made a promise it could not keep. That is why the
+apparatus of this chapter could be bolted onto a language that already existed
+without disturbing a line of what came before.
+
+\medskip
+There is one more thing this chapter is the place to record, and it is not a
+refinement bug at all. Stress-testing the checker meant feeding it programs no
+human would write --- among them a single expression three thousand terms deep
+--- and watching where the time went. It went somewhere unexpected. The
+refinement pass held up; the slowdown was in the inference \emph{underneath} it,
+and it had been there since Chapter~\ref{ch:types}. Algorithm~W, at every node
+it visits, applies its accumulated substitution to the entire type environment,
+and on a deep enough term that turns a linear walk into a quadratic one. It has
+nothing to do with refinements. The refinement checker did not cause it; it
+revealed it, because the torture test built to strain the new solver ran the old
+inference too, harder than any real program ever had.
+
+We did not fix it. The compiler these measurements describe is the one the
+earlier chapters built and then stopped touching, and it is because it
+stopped changing that the numbers in this chapter are evidence rather than
+preference --- rewrite the thing you are measuring and you have measured nothing.
+So the quadratic stays, documented and unrepaired, a cost real programs never
+reach and this book will not disturb its baseline to remove. It is the clearest
+case in these pages of a measurement that changes what you \emph{know} without
+changing what you \emph{do} --- which is, often enough, just what a
+measurement is for.

@@ -1,0 +1,241 @@
+%% The Evaluator, Written in Its Own Language
+\chapter{The Evaluator, Written in Its Own Language}
+\label{ch:evaluator}
+
+An interpreter written in the language it interprets is the oldest joke in
+computer science and one of its deepest tools. Lark's evaluator is a CEK
+machine\index{CEK machine} --- control, environment, continuation --- which is to
+say it is an interpreter with the call stack turned inside out and made into an
+ordinary value. Writing it in Lark is, unexpectedly, easier than writing the
+parser was: the parser had to invent a discipline the language did not hand it,
+and this one only has to name things the language already does.
+
+It also earns its place differently from the chapters around it. The lexer, the
+parser, the emitter --- those are steps on the compiler's own path, the machinery
+that will eventually compile Lark's source to C. The evaluator is not on that
+path. It runs a program by walking its tree, not by translating it. What it gives
+the book is not a stage of the pipeline but a \emph{meaning}: a definite,
+inspectable answer to the question ``what does this program compute?'' Every later
+promise --- the optimizer preserves meaning, the checker proves a program safe,
+the metatheory proves the language sound --- is a promise about the answer this
+machine gives. So it is worth building the answer carefully, and out in the open.
+
+
+\section{Why a machine and not a function}
+
+The obvious way to write an interpreter is a recursive function. To evaluate
+\texttt{1 + 2}, evaluate the \texttt{1}, evaluate the \texttt{2}, add them. To
+evaluate a function call, evaluate the function, evaluate the argument, apply one
+to the other. Each of those ``evaluate the \dots'' is a recursive call, and the
+work-still-to-do --- the addition waiting on its two operands, the application
+waiting on its argument --- lives on the host language's call stack, where you
+cannot see it.
+
+For most purposes that is the right thing to write, and what you should write. The
+trouble is that the stack is invisible. The record of ``where we are in the middle
+of this computation'' is real, but it belongs to the runtime underneath you, not
+to your program, and you cannot hold it, print it, or reason about it. That
+becomes a problem the moment you want to say something precise about evaluation
+rather than merely perform it.
+
+A CEK machine makes the same computation out of parts you \emph{can} hold. It
+replaces the one recursive function with a \emph{state} and a \emph{step}. The
+state is a complete description of where the computation is --- nothing hidden on a
+host stack, because the machine carries its own. The step is a single small
+rewrite: it takes one state to the next. Evaluation is then just stepping until
+there is nothing left to do. This is what an \emph{operational
+semantics}\index{operational semantics} is, written as a program you can run: not
+``here is the answer'' but ``here is each move on the way to it.''
+
+Why go to the trouble here? Two reasons, one now and one later. Now: a machine
+whose stack is a value is a machine that never overflows the \emph{host's} stack,
+which matters when the program being interpreted is itself a thousand-line
+compiler. Later, and this is the real reason: Part~\ref{part:prove} proves things about this
+machine. Soundness --- the promise that a well-typed program does not go wrong ---
+is a statement about what steps a program can take. You cannot prove a property of
+a stack you are not allowed to name. The evaluator is written as a machine because
+the machine is the thing the proofs will be about.
+
+
+\section{The three registers}
+
+The letters are the registers. \textbf{C} is the control --- what the machine is
+working on. \textbf{E} is the environment --- what the names mean right now.
+\textbf{K} is the continuation\index{continuation} --- everything still waiting to happen once the
+current work is done. In Lark the state is one type with two shapes:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\texttt{SEval(e, env, k, out)} & evaluate expression \texttt{e} in
+  environment \texttt{env}, with \texttt{k} waiting \\
+\texttt{SRet(v, k, out)}       & hand the finished value \texttt{v} back to the
+  waiting continuation \texttt{k} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The environment is an association list, pairs of name and value. The continuation
+is a \emph{list of frames} --- and that list is the trick. Each frame is one
+piece of deferred work with a hole in it: ``add this once you have the right
+operand,'' ``take the else-branch if that condition comes back false,'' ``apply
+this function once its argument arrives.'' The call stack that a recursive
+interpreter would have kept invisibly is here an ordinary \texttt{List(Frame)},
+and the machine has about nine kinds of frame, one for each place evaluation has to
+pause and remember something:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\texttt{BinOpLF}, \texttt{BinOpRF} & evaluating the two sides of an operator \\
+\texttt{ApplyFnF}, \texttt{ApplyArgF} & evaluating a function, then its argument \\
+\texttt{IfF} & holding the two branches while the condition is decided \\
+\texttt{LetF} & holding the body while the bound value is computed \\
+\texttt{MatchF} & holding the arms while the scrutinee is computed \\
+\texttt{TupleF}, \texttt{UnaryF} & the remaining elements; a pending unary operator \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+(There is a fourth thing carried in every state, the \texttt{out} string. It is
+not one of the three classical registers; it is the program's accumulated output,
+threaded quietly through every step. We come back to it in the last section, where
+it is the point.)
+
+Nothing about this is abstract once you watch it run. Take the expression
+\texttt{1 + 2 * 3}. The parser has already decided that \texttt{*} binds tighter,
+so the tree is a \texttt{+} with \texttt{1} on the left and \texttt{2 * 3} on the
+right. The machine starts with that tree in \textbf{C}, an empty environment, and
+an empty continuation. Reading the continuation left-to-right, head first --- the
+head is the innermost pending work --- it goes:
+
+\begin{center}
+\begin{tabular}{@{}rll@{}}
+\toprule
+ & \textbf{control} & \textbf{continuation} \\
+\midrule
+1 & \texttt{eval 1 + 2*3} & (empty) \\
+2 & \texttt{eval 1}       & \texttt{[+ \_ (2*3)]} \\
+3 & \texttt{ret 1}        & \texttt{[+ \_ (2*3)]} \\
+4 & \texttt{eval 2*3}     & \texttt{[+ 1 \_]} \\
+5 & \texttt{eval 2}       & \texttt{[* \_ 3], [+ 1 \_]} \\
+6 & \texttt{ret 2}        & \texttt{[* \_ 3], [+ 1 \_]} \\
+7 & \texttt{eval 3}       & \texttt{[* 2 \_], [+ 1 \_]} \\
+8 & \texttt{ret 3}        & \texttt{[* 2 \_], [+ 1 \_]} \\
+9 & \texttt{ret 6}        & \texttt{[+ 1 \_]} \\
+10 & \texttt{ret 7}       & (empty) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Read it as breathing. Steps~1--2 push a frame: to add, the machine must first know
+the left operand, so it sets \texttt{1} as the work and remembers ``\dots then add
+the right side'' as a frame. Step~3 finishes the \texttt{1} and hands it back; the
+frame updates to hold the left value and now waits on the right. Evaluating
+\texttt{2 * 3} pushes a second frame on top of the first --- the stack \emph{grows}
+--- and then, from step~8, values come back and frames are consumed one at a time:
+\texttt{2} and \texttt{3} collapse to \texttt{6}, \texttt{6} and \texttt{1}
+collapse to \texttt{7}, and with the continuation empty the machine has nowhere
+left to return the \texttt{7} to. That is the terminal state, and \texttt{7} is the
+answer. The stack grew and shrank the way a recursive interpreter's hidden stack
+would have --- but here every frame was a value the machine put there and took
+back, in the open.
+
+
+\section{Closures, traits, and the floating-point detour}
+
+Most of the port is that mechanical: read the Python \texttt{step\_eval} and
+\texttt{step\_ret}, write the Lark \texttt{stepEval} and \texttt{stepRet}, check
+the shapes line up. Three parts were not mechanical, and each says something about
+the language.
+
+The first is closures\index{closure}. A function value is not just a body; it is a
+body together with the environment it was born in --- otherwise a function that
+refers to a name from its defining scope forgets what that name meant the moment it
+is called somewhere else. So the runtime value \texttt{RClosure} carries three
+things: the parameter, the body, and the captured environment. Multi-argument
+functions add a wrinkle Lark resolves by \emph{currying}\index{currying}: a two-parameter lambda
+becomes a closure over the first parameter whose body is a lambda over the second.
+Applying it once yields another closure; applying that gives the result. One
+argument at a time, all the way down --- which is why the machine only ever needs a
+single-parameter closure, and gets multiple arguments for free.
+
+The second is traits\index{trait}. A trait method is resolved by the runtime type
+of its argument: \texttt{show} on an \texttt{Int} and \texttt{show} on a list are
+different code, chosen at the call. The machine carries an \texttt{RDispatch}
+value --- a method name still looking for its argument --- and when that value
+finally meets a value to act on, the machine reads the argument's shape and picks
+the implementation. It is dynamic dispatch\index{dynamic dispatch} with the mechanism made visible: not a
+hidden table lookup, but a value that resolves itself when it learns what it is
+being applied to.
+
+The third was a genuine detour, and worth admitting. Lark's own runtime, at the
+point the evaluator was written, could not turn a floating-point literal into a
+machine float directly; floats arrive as \texttt{RFloat} only by way of a
+\texttt{string\_to\_float} helper. And one generic list operation had to be
+specialised by hand, because the self-compiler could not yet settle a
+\texttt{List(a) -> Int} at the site that needed it --- so the port pins down the
+element type at that one call and moves on. Neither is deep, and neither is hidden:
+they are the kind of small friction that appears whenever a language is made to
+host itself before every corner of it is finished. The chapter reports them rather
+than sanding them away, because the sanded-away version would teach you that
+self-hosting is frictionless, and it is not.
+
+
+\section{Reading the world}
+
+A pure evaluator computes a value and is done. A useful one has to read input and
+write output, and that is where the interpreter meets the one thing the rest of
+Lark works hard to keep out: an effect.
+
+Lark has just one, and it is deliberate. Input and output flow through an
+\texttt{IO} token\index{IO token} --- a runtime value, \texttt{RIO}, that carries
+the still-unread portion of standard input. To read a line is to consume the token
+and get back a line together with a \emph{new} token holding the rest; to print is
+to fold the printed text into the output that every state has been carrying all
+along, in that quiet fourth field. The machine never reaches out to the world in
+the middle of a step. The world is a value it is handed and hands on.
+
+This is more awkward than an ordinary \texttt{print} statement, and the awkwardness
+is the safety. Because the token is threaded --- passed in, consumed, a fresh one
+passed out --- there is no way to use the same world twice. You cannot read the
+same input line in two places, or interleave two prints and be surprised by the
+order, because each effect takes the token and the next effect must wait for the
+one it produces. Effect ordering is not a convention the interpreter is careful to
+respect; it is a consequence of the token being the only way through. That the type
+system treats this token as a resource you may not duplicate --- the affine
+discipline the language is named for --- is what turns ``be careful with effects''
+into ``the machine cannot express the careless version.'' We are only reading the
+world here; the promise that it cannot be copied is kept elsewhere, and the book
+returns to it when it can prove it.
+
+
+\section{The same answer, twice}
+
+The evaluator is a port, so it is judged the way every port in this book is judged:
+against the original. The Lark machine and the Python one are run on the same
+corpus of programs, and their outputs are compared byte for byte. The entire point
+of an evaluator is that it fixes what a program \emph{means}, and two evaluators
+that disagree about a single program have failed at the one job they have. They do
+not disagree. Run over the corpus, \texttt{self/lark/cek.lark} matches
+\texttt{self/oracle/cek.py} byte for byte on every one of the roughly
+three-dozen self-contained programs it runs to completion --- zero failures, and
+that zero is the number that matters. The files it does not compare, it declines
+rather than guesses at: the error suite has no output to match, a handful of import
+fragments have no \texttt{main} to run, and the few most deeply recursive programs
+run out the clock, because a meta-circular interpreter\index{meta-circular interpreter} --- an interpreter running
+under another interpreter --- is slow enough that whether the slowest one or two
+finish in time depends on how loaded the machine is. So the exact count of programs
+compared drifts by one between runs; the count that ever \emph{disagree} does not
+drift. It is zero. A skip that is named and explained is a different thing from a
+difference swept under the rug.
+
+That agreement is quieter than the parser's and more important than it looks.
+\texttt{self/lark/cek.lark} is now a definition of meaning for Lark that is itself
+written in Lark, checked against the reference and found identical. When the next
+chapters claim that the compiled program computes what the source program means, or
+that the optimizer changes speed and not answers, the meaning they are preserving
+is the one this machine gives. The evaluator does not advance the compiler's
+fixpoint. It supplies the standard against which everything after it will be
+measured --- and the compiler that closes the loop, two chapters from now, will be
+held to this same standard.

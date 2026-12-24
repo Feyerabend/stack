@@ -1,0 +1,583 @@
+%% The Type Checker, Written in Its Own Language
+\chapter{The Type Checker, Written in Its Own Language}
+\label{ch:types}
+
+This is the hard one. The type checker is the part of the compiler that decides
+what a program \emph{means} before it runs, and Lark's --- Hindley--Milner
+inference, plus affine use-checking, plus trait bounds --- is the most intricate
+program in the system. Porting it to Lark required, among other things,
+discovering that the Python original had a limitation we had never noticed,
+because no Python program had ever been strange enough to hit it.
+
+That last sentence is the chapter. Everything before it is the machinery you need
+in order to see why the finding is interesting.
+
+
+\section{Inference in one picture}
+
+A type checker that made you write every type would be a simple program and a
+miserable language. Lark makes you write almost none and works the rest out. The
+algorithm that does this is Hindley--Milner
+inference\index{Hindley--Milner}\index{Algorithm W} --- Algorithm~W --- and it is
+one of the genuinely beautiful results in the subject
+\cite{hindley1969principal, milner1978theory, damas1982principal}. It fits in a
+paragraph.
+
+\textbf{Guess, then solve.} Walk the program. Every time you meet something whose
+type you do not know, invent a fresh unknown --- call it $\alpha_1$, $\alpha_2$: a
+name standing for a type nobody has determined yet. Every time you meet a
+construct that \emph{constrains} a type, write down an equation. Then solve the
+equations. Whatever the solution assigns to each unknown is the type; if the
+equations have no solution, the program is ill-typed, and the equation that could
+not be solved is the error message.
+
+Take \texttt{fn f(x) = x + 1}. We do not know \texttt{x}'s type, so it is
+$\alpha$. We meet \texttt{+}, which takes two \texttt{Int}s and gives an
+\texttt{Int}, so we write down $\alpha = \texttt{Int}$. Solving gives
+$\alpha = \texttt{Int}$, so \texttt{f} has type \texttt{Int -> Int}. Nobody wrote
+that down. It was the only possibility.
+
+Now \texttt{fn id(x) = x}. Again $\alpha$; this time no constraint ever arrives,
+and we finish with an unknown that was never pinned. That is not a failure --- it
+is \emph{polymorphism}\index{polymorphism}. The function works for every type, so
+its type is ``for all $\alpha$: $\alpha \rightarrow \alpha$'', and each caller
+gets a fresh copy of $\alpha$ to pin as it likes. A type with quantifiers in front
+is a \emph{scheme}; turning a solved-but-unconstrained unknown into a quantifier
+is \emph{generalisation}. Nearly everything difficult in Hindley--Milner is a
+question about when you are allowed to generalise.
+
+The solving step is \emph{unification}\index{unification}, and it is the entire
+engine: given two types, find the substitution --- the mapping from unknowns to
+types --- that makes them equal. It is short enough to read whole:
+
+\begin{lstlisting}
+fn unify(a : Mono, b : Mono) : Result(Subst, String) =
+  match (a, b) with
+  | (MVar(i), MVar(j)) =>
+      if i == j then Ok(SLeaf) else bind(i, b)
+  | (MVar(i), _)       => bind(i, b)
+  | (_, MVar(j))       => bind(j, a)
+  | (MCon(n1), MCon(n2)) =>
+    if strEq(n1, n2) then Ok(SLeaf)
+    else Err("cannot unify "
+             + pretty(a) + " with " + pretty(b))
+  | (MApp(h1, as1), MApp(h2, as2)) =>
+    if strEq(h1, h2) then unifySeq(as1, as2)
+    else Err("cannot unify "
+             + pretty(a) + " with " + pretty(b))
+  ...
+\end{lstlisting}
+
+\noindent
+Two unknowns: make one stand for the other. An unknown against anything: make the
+unknown stand for that thing --- that is \texttt{bind}. Two concrete types: they
+match if they have the same name, and then their arguments must match pairwise,
+which is where the recursion comes from. Anything else: the equations have no
+solution, and this is a type error.
+
+\texttt{bind} has one subtlety, and it will matter enormously in a few pages.
+Before mapping $\alpha$ to a type $\tau$, it checks that $\alpha$ does not occur
+\emph{inside} $\tau$. Without that check, unifying $\alpha$ with
+\texttt{List($\alpha$)} would succeed, and $\alpha$ would stand for a list of
+itself, of itself, forever --- an infinite type. The check is called the
+\emph{occurs check}\index{occurs check}, it is two lines, and every textbook
+mentions it \cite{pierce2002types}. It is not, as we shall see, the same thing as
+being safe from infinite types.
+
+Two last words, both visible above. A \emph{monotype}\index{monotype} is a type
+with no quantifiers --- \texttt{Int}, \texttt{List($\alpha$)},
+\texttt{$\alpha$ -> $\beta$}. A scheme is a monotype with quantifiers in front.
+Values have monotypes; names in the environment have schemes; \emph{instantiation}
+turns a scheme into a monotype by handing out fresh unknowns, and generalisation
+goes the other way. Keep those four words straight and the rest of this chapter is
+bookkeeping.
+
+One thing worth noticing early. In Chapter~\ref{ch:parser} the parser produced a
+\texttt{Ty} --- a type \emph{as written}. Here the checker works with a
+\texttt{Mono} --- a type \emph{as inferred}. They are different data types in
+different files, and they must be, because they answer different questions. A
+\texttt{Ty} can say \texttt{List(a)}, where \texttt{a} is a name the programmer
+chose. A \texttt{Mono} says \texttt{MApp("List", [MVar(7)])}, where 7 is an unknown
+the algorithm invented. Converting one to the other is a function. Conflating them
+is how type checkers get written twice.
+
+
+\section{Three passes}
+
+The checker walks the program three times, and the reason is that Lark lets you
+mention things before you define them.
+
+\textbf{Pass 1} registers everything that is not a value: type declarations, and
+with them the type of every constructor; traits and their method signatures; and
+the \texttt{impl Copy} and \texttt{impl Show} instances, which pass 2 needs and
+which may appear anywhere in the file. After pass 1 the checker knows the
+vocabulary.
+
+\textbf{Pass 1.5} exists for mutual recursion, and its half-number is not a joke
+--- it is a patch, and it behaves like one. If \texttt{f} calls \texttt{g} and
+\texttt{g} calls \texttt{f}, then whichever the checker reaches first will find
+the other undefined. So before checking any body, this pass walks the declarations
+again and pre-registers the type of every function that is \emph{fully annotated}
+--- one whose parameters and return type are all written down, so that its type
+can be read off the declaration without inferring anything. Functions without
+complete annotations are skipped, and can therefore be self-recursive but not
+mutually recursive.
+
+Notice what that means. \textbf{In Lark, mutual recursion requires annotations.}
+That is not a stylistic recommendation; it is the pass structure, visible from
+outside as a language rule. It is not an unusual rule --- inferring a mutually
+recursive group in full generality is where Hindley--Milner starts to hurt --- but
+it is a rule that exists because of an implementation decision, and the two are
+worth being able to tell apart.
+
+\textbf{Pass 2} checks the bodies in order, and this is where Algorithm~W runs.
+Each function is checked, generalised, and added to the environment, so a function
+may use anything defined above it, anything registered in pass 1, and anything
+annotated in pass 1.5.
+
+The port reproduces all three, in the same order, with the same skips. It has to:
+the differential compares the \emph{result}, and a checker that pre-registered one
+function more than the oracle would accept a program the oracle rejects.
+
+
+\section{Substitutions without a mutable map}
+
+A substitution is the answer the solver is building: a mapping from unknowns to
+types. Python represents it as a dictionary, and unification passes dictionaries
+back and forth:
+
+\begin{lstlisting}[language=Python]
+def compose(s1: Subst, s2: Subst) -> Subst:
+    """s1 . s2 -- apply s1 to s2's range, then union."""
+    result = {k: apply(s1, v) for k, v in s2.items()}
+    result.update(s1)
+    return result
+\end{lstlisting}
+
+\noindent
+Lark has no dictionary and no mutation, so the substitution is threaded: every
+function that could learn something takes the substitution it was given and
+returns the one it now believes. The signature of \texttt{unify} says just
+this --- \texttt{Result(Subst, String)}: either a new substitution, or the reason
+there is none. \textbf{Failure is a value.} That single fact is why this chapter's
+differential can test rejection as well as acceptance, where
+Chapter~\ref{ch:parser}'s could not.
+
+The first version represented \texttt{Subst} as an association list, which is the
+obvious functional answer: a list of pairs, searched by walking it. It was correct
+and it was too slow. A substitution during a real inference run holds hundreds of
+entries, \texttt{apply} consults it at every node of every type, and a linear scan
+inside a quadratic walk is the sort of arithmetic that turns a two-second type
+check into a two-minute one.
+
+So it became a red--black tree:
+
+\begin{lstlisting}
+type SColor = | SRed | SBlack
+type Subst  =
+  | SLeaf
+  | SNode of SColor, Subst, Int, Mono, Subst
+\end{lstlisting}
+
+\noindent
+--- a persistent balanced tree keyed by the unknown's number, with $O(\log n)$
+lookup and insertion, sharing almost all of its structure with the tree it was
+built from. This is where the functional style stops being a constraint and starts
+being an advantage: the old substitution is still valid after the new one is made,
+which is what lets the checker attempt a unification, fail, and carry on with what
+it had. In Python that is a copy, and so in Python nobody does it.
+
+The important thing about the change is what it did \emph{not} do. It did not
+alter a single answer. \texttt{infertest} stayed byte-identical across the
+rewrite, which is how we know the rewrite was a rewrite and not a rewrite plus a
+bug. That is the differential being used as a refactoring tool rather than as a
+porting tool --- the move that all of Part~\ref{part:optimize} is built on.
+
+There is a second quadratic in this algorithm, and it is worth knowing about
+because the red--black tree does not touch it. Look again at where a substitution
+is \emph{used}: after inferring the left side of an application, Algorithm~W
+applies what it has just learned to the entire type environment before inferring
+the right side. That operation is \texttt{applyEnv}, and the checker calls it at
+fifteen sites --- every entry rebuilt, at every node. The tree made each individual
+lookup cheap; it did not make the environment smaller, and it did not make the walk
+visit it less often.
+
+On ordinary code nobody notices: the environment is a few dozen schemes and a
+function body is a few dozen nodes. The cost was found by \emph{torturing} the
+refinement checker of Chapter~\ref{ch:refinement} with programs no one would write
+--- a single expression three thousand terms deep --- and watching eight seconds
+disappear inside the type-checker before any refinement work began. (That
+measurement is of the Python oracle, whose \texttt{\_apply\_env} is the same
+function under a different spelling; the self-hosted checker inherits the shape,
+and its environment is an association list, which does not help.)
+
+The textbook fix is to stop applying the substitution eagerly and instead apply it
+at the point of lookup, threading one growing substitution through the inference
+rather than one rewritten environment. We have not made it, and the reason is the
+subject of Chapter~\ref{ch:refinement}: by the time the cost was measured, this
+type-checker had become a \emph{frozen oracle}, the fixed point against which a
+later extension is a differential. A cost that is bounded, terminating, and paid
+only by programs nobody writes is a poor reason to move the one thing in the system
+that is not allowed to move. So it is written down instead --- which is the candid
+disposition of a known cost, and a better one than a quiet edit to the file you
+promised would stay still.
+
+The general lesson is the one the profiler keeps teaching: an asymptotic problem
+usually has an innocent line at the centre of it. Here the line reads ``apply the
+substitution to the environment,'' it is just what the inference rule on the
+page says to do, and it is quadratic.
+
+
+\section{Affine checking and trait bounds}
+
+Hindley--Milner gives you types. Lark wants two things it does not give you.
+
+\textbf{Affine use-checking}\index{affine types} rides along as a second piece of
+state, threaded beside the substitution: a table from name to use-count.
+
+\begin{lstlisting}[language=Python]
+Tracked = dict[str, int]  # name -> uses (affine, local)
+\end{lstlisting}
+
+\noindent
+Only locally-bound names whose type is non-\texttt{Copy} go into the table --- and
+that condition is why affinity and inference cannot be split into two passes.
+Whether a name is affine depends on its \emph{type}; its type is what inference is
+in the middle of computing; so the use-counter must run inside the type checker, at
+the moment a binding's type becomes known. Every \texttt{Var} node bumps a count. A
+count above one is an error, and, as Chapter~\ref{ch:lexer} described, the counts
+of a \texttt{match}'s arms are \emph{summed} rather than maximised, which is the
+wart we have been paying for ever since.
+
+\textbf{Trait bounds}\index{trait!bounds} ride along on the quantifiers. When
+\texttt{Copy} appears as a bound on a type parameter, generalisation records it on
+the scheme and instantiation checks it at the use site. \texttt{Show} is checked
+separately, by a later walk over the typed tree, because a \texttt{Show} obligation
+can be discovered after the type is settled. Lark's trait system is small --- no
+inference of instances, no overlapping, no coherence problem --- and that smallness
+is the only reason it fits in the same file as the inference without either of them
+becoming unreadable.
+
+The output of all this is not a yes or a no. It is a \emph{typed tree}: the shape
+of Chapter~\ref{ch:parser}'s syntax tree, with a \texttt{Mono} hung on every
+expression node and a scheme on every declaration. That tree is the chapter's real
+product. Chapter~\ref{ch:emitter} needs the types to emit C, and
+Part~\ref{part:optimize} needs them to lower to an intermediate form. It is also
+why the type checker is three Lark files and not one: they separate cleanly into
+\emph{what a type is} (\texttt{types.lark}), \emph{what a typed tree is}
+(\texttt{tast.lark}), and \emph{the algorithm} (\texttt{infer.lark}). Two of the
+three are pure data. Only the third is Algorithm~W.
+
+
+\section{What the port found}
+\label{sec:monorec}
+
+Here is a Lark program. It reverses a list, in the standard way, with an
+accumulator. It is polymorphic --- it reverses a list of anything --- it is fully
+annotated, and it is the first thing anybody writes when they need a
+\texttt{reverse}:
+
+\begin{lstlisting}
+fn rev(xs : List(a), acc : List(a)) : List(a) =
+  match xs with
+  | Nil        => acc
+  | Cons(h, t) => rev(t, Cons(h, acc))
+  end
+\end{lstlisting}
+
+\noindent
+The frozen Python type checker does not reject this program. It does not accept it
+either. It \textbf{does not terminate}: it runs until the interpreter's stack gives
+out and dies with a \texttt{RecursionError} inside \texttt{apply}, the function
+whose job is to look a type variable up in a substitution.
+
+We found it by writing it. Nothing in the corpus had ever needed a polymorphic
+accumulating reverse, so in the entire life of the language nobody had run this
+program. The port needed one --- the code generator accumulates a list of strings
+and has to turn it round --- and the type checker hung.
+
+The cause takes three steps to see, and each of them is somewhere a reasonable
+person would not look.
+
+\textbf{One: recursion is monomorphic.} When the checker begins a function's body,
+it puts the function's own name into the local environment bound to a bare unknown
+--- \texttt{Scheme((), rec\_var)}, a scheme with no quantifiers at all:
+
+\begin{lstlisting}[language=Python]
+rec_var = fresh.var()
+local_env: Env = {**env, decl.name: Scheme((), rec_var)}
+\end{lstlisting}
+
+\noindent
+So inside \texttt{rev}, the name \texttt{rev} is not polymorphic. It stands for one
+unknown, about which every recursive call must agree. That much is not a mistake:
+it is the classical Hindley--Milner restriction, and inferring polymorphic
+recursion without help is undecidable \cite{pierce2002types}. But now the second
+half, which is the part that is a mistake. The function's \emph{annotation} does
+not rescue it. Pass 1.5 dutifully pre-registered the annotated type in the outer
+environment --- and \texttt{local\_env} shadows it. The declared type is unified
+with \texttt{rec\_var} only \emph{after} the body has been inferred. So even a fully
+annotated function recurses monomorphically, where ML and Haskell would take the
+signature as a licence to recurse at any instance of it.
+
+\textbf{Two: the occurs check does not cover \texttt{compose}.} \texttt{bind}
+refuses to map $\alpha$ to a type containing $\alpha$, and refuses the degenerate
+$\alpha \mapsto \alpha$ as well. Both guards live in \texttt{bind}, and
+\texttt{bind} is the only place they live. But substitutions are not only built by
+\texttt{bind} --- they are also \emph{composed}, and \texttt{compose} performs no
+check whatever. Hand it an $s_2$ containing $\alpha_5 \mapsto \alpha_{16}$ and an
+$s_1$ containing $\alpha_{16} \mapsto \alpha_5$ --- two mappings, each perfectly
+acyclic, each produced by a \texttt{bind} that had nothing to object to --- and
+applying $s_1$ to $s_2$'s range yields
+\[
+\alpha_5 \;\mapsto\; \alpha_5
+\]
+which no check ever sees, because no check runs there.
+
+\textbf{Three: \texttt{apply} chases chains.} To apply a substitution to a
+variable, both implementations look it up and then apply the substitution
+\emph{again} to whatever came back, because the image may itself contain variables
+the substitution knows about:
+
+\begin{lstlisting}[language=Python]
+case TVar(id=i):
+    if i in s:
+        return apply(s, s[i])       # chase the chain
+    return t
+\end{lstlisting}
+
+\noindent
+A mapping $\alpha \mapsto \alpha$ is a chain with no end.
+
+Put the three together and \texttt{rev} is just the shape that produces them.
+Because recursion is monomorphic, the recursive call's type variable and the
+annotation's type variable are forced to be identified --- and, arriving from two
+different unifications, they are identified in \emph{both directions}. Because
+\texttt{compose} has no occurs check, the two directions collapse into a
+self-mapping. Because \texttt{apply} chases chains, the checker then walks in a
+circle until the stack runs out. The occurs check --- the very guard whose entire
+purpose is to stop a type containing itself --- is present, correct, and standing
+in the wrong place.
+
+Three things about this finding are worth stating plainly.
+
+It is \textbf{a bug in the oracle}, not in the port. The reference implementation
+is what we \emph{defined} to be correct, and it is wrong.
+Chapter~\ref{ch:bootstrap} promised this could happen and that we would say so when
+it did.
+
+It \textbf{is faithfully reproduced}. \texttt{types.lark}'s \texttt{apply} chases
+chains too, and its \texttt{compose} checks nothing either, because the port's job
+is to be indistinguishable from the oracle --- here as everywhere. Feed both the
+program above and both will spin. The differential stays green. This is the failure
+mode Chapter~\ref{ch:bootstrap} named: two implementations that agree have not
+thereby become right, and when the agreement was achieved by copying, agreement is
+what you would expect either way.
+
+And it \textbf{was worked around before it was understood}. The port made its
+reversers monomorphic --- \texttt{ecRev} in the code generator, \texttt{etcRev} in
+the optimizing back end, \texttt{lwPair} in the lowering pass --- each one a
+general function pinned to a concrete element type for no reason a reader of that
+file could ever guess. Three separate modules, three separate collisions with the
+same wall, three local deformations, and no diagnosis until the third. That is what
+a language limitation actually looks like from the inside. Not an error message: a
+small shrug, repeated, in code that has no business knowing why.
+
+So what caught it in the end? Not the differential --- writing the program did. The
+port is the most demanding Lark program ever written, and it walked into a corner
+of the type checker that years of test programs had never approached. \emph{A
+compiler written in its own language is, among other things, the largest test case
+you will ever have.} That is not a slogan about self-hosting. It is the single most
+practical argument for it.
+
+
+\section{The repair, and what the repair taught}
+\label{sec:monorec-fix}
+
+The account above is the one we could give from the traceback, and it is the one
+this chapter carried for some time. It is true. It is also, as an explanation,
+\emph{wrong in its emphasis} --- and the thing that showed us so was fixing the
+bug.
+
+The fix is one line's worth of idea. Pass 1.5 has \emph{already computed} the
+function's type, from its signature, before any body is checked. Pass 2 then
+shadows that entry with a bare unknown and re-derives the type from scratch. So:
+don't. When a function is fully annotated, bind its recursive occurrence to the
+\textbf{generalised} annotated scheme, and let every recursive call instantiate it
+afresh --- which is what a signature means in ML or Haskell, and just
+what the undecidability result does \emph{not} forbid. Inferring polymorphic
+recursion without a signature is undecidable. Honouring one you were given is
+bookkeeping.
+
+\begin{lstlisting}[language=Python]
+rec_var = fresh.var()
+fully_annotated = (
+    decl.return_type is not None
+    and all(p.ann is not None for p in decl.params))
+prior = env.get(decl.name)          # pass 1.5 put it there
+if fully_annotated and prior is not None:
+    outer: Env = {
+        k: v for k, v in env.items() if k != decl.name}
+    rec_sc = generalise(outer, prior.body)
+else:
+    rec_sc = Scheme((), rec_var)
+local_env: Env = {**env, decl.name: rec_sc}
+\end{lstlisting}
+
+\noindent
+With that, \texttt{rev} type-checks, and gets the type it should always have had:
+\texttt{List(a) -> List(a) -> List(a)}. The cycle in \texttt{compose} never forms,
+because the recursive call no longer has to agree with the annotation about a
+single shared unknown --- it takes a fresh copy each time, and there is nothing to
+tie in a knot.
+
+Now look at what that tells us, because it is not what we thought we knew.
+
+The diagnosis named three causes and gave them equal weight: monomorphic
+recursion, the unguarded \texttt{compose}, the chain-chasing \texttt{apply}. From
+the traceback, all three look equally guilty --- each is necessary, remove any one
+and the hang goes away. But the repair is an experiment, and the parts you did
+\emph{not} have to change are the control. We changed one. The other two are still
+there, just as they were, and the bug is gone.
+
+So there were never three causes. There was \textbf{one defect and two aggravating
+conditions}:
+
+\begin{itemize}
+\item \textbf{The defect}: the compiler was given the answer and threw it away.
+  That is the entire bug, and it is a bug about \emph{information flow between
+  passes} --- pass 1.5 knows something that pass 2 refuses to use. It has nothing
+  to do with occurs checks, and it would still be a defect in a checker that had
+  no substitutions in it at all.
+\item \textbf{The aggravating conditions}: the missing check in \texttt{compose}
+  and the recursion in \texttt{apply} do not \emph{cause} anything. They decide
+  what the defect \emph{looks like}. With them, you get a hang. Without them, you
+  would have got ``occurs check failed'' on a program that is manifestly
+  well-typed --- an absurd message, but a message, pointing at the line, and we
+  would have found this in an afternoon instead of routing around it three times
+  over three months.
+\end{itemize}
+
+That distinction is not visible from the failure. It is only visible from the
+fix. \textbf{Repairing a bug is a way of finding out what it was} --- and a
+diagnosis you have not acted on is a hypothesis wearing a lab coat.
+
+We guarded the aggravating condition anyway, in both implementations, but only as
+far as we could do it without cheating: \texttt{compose} now drops a composed binding
+$\alpha \mapsto \alpha$. That is sound and total for a reason worth pausing on ---
+$\alpha \mapsto \alpha$ \emph{is} the identity map, so dropping it changes no
+answer at all; it only ends the chain. It is a belt. The braces are the fix.
+
+\subsection*{How we knew the repair was safe}
+
+Changing a type checker is how you break a compiler. And this change was made in
+\emph{both} implementations at once --- oracle and port --- which is the one
+manoeuvre the entire method is supposed to forbid, because two things adjusted
+toward each other will always agree.
+
+Which is why the evidence is not that the two agree. It is that the two agree
+\emph{and neither of them moved}. Every differential in this book was re-run with
+both sides changed, and every one came back on its pinned number:
+
+\begin{center}
+\begin{tabular}{lll}
+\textbf{target} & \textbf{pinned} & \textbf{after the repair} \\
+\hline
+\texttt{infertest}     & 42 / 0 / 3   & 42 / 0 / 3 \\
+\texttt{typechecktest} & 42 / 0 / 3   & 42 / 0 / 3 \\
+\texttt{cektest}       & 35 / 0 / 14  & 35 / 0 / 14 \\
+\texttt{emittest}      & 38 / 0 / 7   & 38 / 0 / 7 \\
+\texttt{lowertest}     & 35 / 0 / 10  & 35 / 0 / 10 \\
+\texttt{emittactest}   & 32 / 0 / 13  & 32 / 0 / 13 \\
+\texttt{opttest}       & 128 / 0 / 52 & 128 / 0 / 52 \\
+\end{tabular}
+\end{center}
+
+\noindent
+\texttt{typechecktest} is the one that carries the weight, because it does not
+compare types --- it compares \emph{the C that comes out the far end}, and the
+diagnostics for the programs that are refused. Every accepted program still emits
+byte-identical C. Every rejected program still produces a byte-identical
+\texttt{type error:}. The repair changed no type, no message, and no emitted byte
+anywhere in the corpus. The only difference it makes is to programs that
+previously did not terminate, and a program that does not terminate is not in
+anybody's corpus.
+
+That is what an output-neutral change to a type checker looks like when you can
+actually demonstrate it, and it is the same move as the red--black tree earlier in
+this chapter, one notch harder: there, we changed a representation and asked the
+differential to certify that nothing moved. Here we changed a \emph{judgement} ---
+which programs the language accepts --- and asked it to certify that nothing moved
+\emph{except what we intended to move}. A test suite tells you the code still
+works. A differential tells you the code still says the same thing, which is a
+strictly stronger claim and the only one worth making about a compiler.
+
+\subsection*{What we did not do}
+
+We did not remove the workarounds. \texttt{ecRev}, \texttt{etcRev} and
+\texttt{lwPair} are still pinned to concrete types, and they no longer need to be.
+They are compiler source, and un-pinning them would change the C the compiler emits
+for itself and move the fixpoint of Chapter~\ref{ch:fixpoint} --- for no benefit,
+since the checker that forced them is fixed. So they stay, as archaeology: three
+fossils of a constraint that no longer exists, in three files that never knew why
+they were bent.
+
+And we did break the freeze. The oracle was supposed to be immovable, and this is
+the second time in the book that the port has been right and the reference has
+been wrong, and the second time the reference has been changed. That is a real cost
+and it is not the last time it will be paid; the full ledger of everything we have
+done to the oracle, and the argument for why a tracked reference is the most that
+was ever actually on offer, is Appendix~\ref{app:oracle}. Read it before you
+believe any number in this book, including the ones on this page.
+
+
+\section{The self-application}
+
+\texttt{make infertest} runs both checkers over the corpus and compares what they
+say: for every accepted program, the inferred signature of each top-level
+declaration, in a normalised block; for every rejected one, the error. The pinned
+result:
+
+\begin{center}
+\texttt{infertest}: \textbf{42 ok, 0 fail, 3 skip}
+\end{center}
+
+\noindent
+The three skips are the programs that use \texttt{import} --- the wart from
+Chapter~\ref{ch:parser}, still unpaid. Everything else is byte-identical,
+\emph{including the entire error suite}. The programs that must be rejected are
+rejected by both, with the same message, character for character. This is the first
+differential in the book that tests failure as well as success, and it can only do
+so because a type error in the port is a \texttt{Result} rather than an exception.
+A value can be printed. A value can be diffed.
+
+Two of those rejection fixtures deserve a note, because both checkers
+\emph{accept} programs whose file names promise a failure: a non-exhaustive
+\texttt{match}, and a \texttt{match} with no arm that fits. Lark has no
+exhaustiveness checking. The oracle does not do it, so the port does not do it, so
+the corpus records the absence rather than hiding it. A gap you have written down
+is a different thing from a gap you have not noticed.
+
+And at file number nine in the corpus sits \texttt{parse.lark}: the self-hosted
+parser from the last chapter, a thousand lines of Lark. The self-hosted type
+checker infers a type for every declaration in it; the Python checker infers the
+same types; and the two blocks of signatures are the same bytes. A type checker
+written in Lark, type-checking a parser written in Lark, agreeing with the Python
+type checker about a program neither of them wrote.
+
+Which leaves the obvious question, and a plain answer. Can \texttt{infer.lark}
+type-check \texttt{infer.lark}?
+
+Not in this chapter. It can be \emph{run} on itself, and it is --- but what you
+want out of that is not a block of signatures. It is a compiler, one that checked
+its own source before compiling it, and getting there needs the code generator of
+Chapter~\ref{ch:emitter} and the ladder of Chapter~\ref{ch:fixpoint}. Even then,
+the first compiler to close the loop will skip the type checker altogether: it will
+lex, parse and emit, trusting its input, because putting Algorithm~W on the
+compiler's own path is a separate milestone with its own difficulties. It does get
+done. The compiler that finally closes the fixpoint type-checks what it compiles,
+it type-checks itself, and the C it emits for its own source is identical whether
+that check runs or not.
+
+Nothing in this chapter's differential proves that will work. It only makes it
+plausible, which is what a chapter is for.

@@ -1,0 +1,273 @@
+%% Lowering
+\chapter{Lowering}
+\label{ch:lowering}
+
+``Lowering'' is the trade the compiler makes: it gives up structure to gain
+explicitness. A \texttt{match} expression, which a human reads at a glance,
+becomes a sequence of tag tests and jumps that no human wants to read but every
+optimizer can.\index{lowering} Chapter~\ref{ch:ir} built the flat language and argued for it;
+this chapter performs the translation into it, node kind by node kind, and shows
+what it costs to do the trade without losing anything the program meant.
+
+
+\section{From typed tree to flat code}
+
+The lowerer is one recursive walk over the tree, and it has one job at every
+node: emit the instructions that compute the node's value, and return the operand
+that will hold it. A temporary, or a constant --- that is all a subexpression can
+hand back to whatever contained it, because in flat code nothing contains anything.
+The walk is the entire pass. There is no cleverness to it; the cleverness is that
+after it runs, the program is in a form clever things can be done to.
+
+Most nodes lower without incident, and their dullness is the point. A binary
+operation lowers its two sides, invents a fresh temporary, and emits one line that
+combines them --- three temporaries where the tree had a subtree, the
+flattening Chapter~\ref{ch:ir} promised. A literal is a constant and emits nothing.
+A \texttt{let} lowers its value, binds the name to whatever operand came back, and
+lowers its body --- the name never survives into the flat code at all; it was only
+ever a way for the source to point at a value, and the value now has a temporary's
+name instead. The straight-line half of the language is like this: tedious,
+mechanical, done.
+
+The interesting nodes are the ones that are a \emph{value} in the source and must
+become \emph{control flow} in the target. Chapter~\ref{ch:ir} showed \texttt{if}
+becoming a conditional jump with both arms writing the same destination. Pattern
+matching\index{pattern matching} is the same problem, larger. Take an option type and the function that
+opens it:
+
+\begin{lstlisting}
+type Opt =
+  | None
+  | Some of Int
+
+fn unwrap(o : Opt, d : Int) : Int =
+  match o with
+  | None    => d
+  | Some(x) => x
+  end
+\end{lstlisting}
+
+A person reads that as a single choice. Lowered, it is a ladder:
+
+\begin{lstlisting}
+fn unwrap(o, d):
+    tag4 = tag(o)
+    tag_ok5 = tag4 == 'None'
+    if tag_ok5 jump .arm2 else .next3
+.arm2:
+    r0 = d
+    jump .match_end1
+.next3:
+    tag8 = tag(o)
+    tag_ok9 = tag8 == 'Some'
+    if tag_ok9 jump .tag_ok10 else .next7
+.tag_ok10:
+    fld11 = o[0]
+    jump .sub12
+.sub12:
+    jump .arm6
+.arm6:
+    f13 = o[0]
+    r0 = f13
+    jump .match_end1
+.next7:
+    call __lark_match_fail()
+.match_end1:
+    return r0
+\end{lstlisting}
+
+Read it against the source and every piece has a job. Each arm becomes a test that
+either jumps into the arm's body or falls through to the next arm. The first test
+reads the scrutinee's tag --- \texttt{tag(o)} --- and compares it against the
+constructor \texttt{None}; on a match, control goes to \texttt{.arm2}, which puts
+the arm's answer into \texttt{r0} and jumps to the end. On no match it falls
+through to the \texttt{Some} arm, which checks the tag again, and, because
+\texttt{Some} carries a field, reads that field out with \texttt{o[0]} and binds it
+to the temporary the arm body knows as \texttt{x}. Every arm writes its result to
+the same \texttt{r0}, and \texttt{.match\_end1} returns whatever \texttt{r0} holds
+--- the same trick that let \texttt{if} survive flattening, now carrying a choice
+between two shapes of data rather than two branches of a test.
+
+Two details are worth pausing on because they are true to what a real pass
+does. The last arm falls through, on no match, to \texttt{call
+\_\_lark\_match\_fail()} --- a trap for a case that cannot arise, because the type
+checker already proved the match exhaustive. The lowerer emits it anyway. It is
+belt and braces: cheap to include, and the one thing standing between a
+future bug elsewhere and a silent wrong answer. And the tag of \texttt{o} is read
+twice, once per arm, into \texttt{tag4} and \texttt{tag8} --- plainly wasteful, and
+plainly the kind of waste Chapter~\ref{ch:ir} said the flat form makes visible. The
+lowerer does not care. Its job is to be correct and mechanical; removing the second
+read is Chapter~\ref{ch:passes}'s job, and it can do it only because the
+redundancy is now two lines it can compare rather than two subtrees it would have
+to walk.
+
+
+\section{Where the types go}
+
+The tree the lowerer walks is not the parser's tree. It is the \emph{typed} tree
+--- the output of the inference of Chapter~\ref{ch:types}, every node carrying the
+type the checker gave it. Until now those types have done one thing only: reject
+programs. A great deal of Part~\ref{part:selfhost} was spent computing them, and
+every use of them so far was a use that ended in an error message or in silence.
+Here, for the first time, the compiler \emph{reads the answers and does something
+with them}, and the flat code comes out different depending on what they say.
+
+Watch one function that shows three values of three types:
+
+\begin{lstlisting}
+fn describe(n : Int, x : Float, b : Bool) : String =
+  show(n) + " " + show(x) + " " + show(b)
+\end{lstlisting}
+
+\noindent
+Three calls to \texttt{show}, three calls to \texttt{+}, one source. Lowered:
+
+\begin{lstlisting}
+fn describe(n, x, b):
+    t0 = call show(n)
+    t1 = call __str_concat(t0, ' ')
+    t2 = call __show_float(x)
+    t3 = call __str_concat(t1, t2)
+    t4 = call __str_concat(t3, ' ')
+    t5 = call __show_bool(b)
+    t6 = call __str_concat(t4, t5)
+    return t6
+\end{lstlisting}
+
+The three \texttt{show} calls became three different functions. \texttt{show(n)},
+where \texttt{n} is an integer, stayed \texttt{show}; \texttt{show(x)} became
+\texttt{\_\_show\_float}; \texttt{show(b)} became \texttt{\_\_show\_bool}. Nothing
+in the source said which; the lowerer read the type off each argument node and
+picked the runtime function that handles it. The \texttt{+} operators went the same
+way: written between strings, they are not addition at all but
+\texttt{\_\_str\_concat}. And an ordinary arithmetic \texttt{+} splits on the same
+seam. Between two integers it is one instruction ---
+
+\begin{lstlisting}
+fn g(a, b):
+    t0 = a + b
+    return t0
+\end{lstlisting}
+
+\noindent
+--- and between two floats it is a call into the floating-point runtime:
+
+\begin{lstlisting}
+fn g(a, b):
+    t0 = call __float_add(a, b)
+    return t0
+\end{lstlisting}
+
+Identical source, \texttt{a + b} both times, and two different programs come out,
+because the type on the node is different and the lowerer is reading it. This is a
+small instance of something with a large name: \emph{devirtualisation}\index{devirtualisation}. A
+dynamically-typed language would carry \texttt{show} and \texttt{+} as decisions
+made at run time --- every call would ask, afresh, what it was handed and branch
+on the answer. Lark asks once, at compile time, because inference already knows,
+and bakes the answer into a direct call. The match ladder of the previous section
+is the same economy in another guise: it tests a constructor tag rather than
+dispatching through a table, because the set of constructors a value could be was
+fixed the moment its type was. Everywhere the tree carries a type, the flat code
+can carry a decision instead of a question. That is what the types were for. The
+whole of Part~\ref{part:selfhost} computed them; this is the pass that spends them.
+
+
+\section{Lambda lifting}\index{lambda lifting}
+
+Flat code has no inside. A function is a top-level thing with a name, a list of
+parameters, and a body of instructions --- and TAC offers no way to nest one
+function within another, because nesting is the structure it gave up. But the
+source language allows just that: a function may return a function, and the
+returned one may mention variables belonging to the function that made it. Something
+has to become of the inside.
+
+\begin{lstlisting}
+fn adder(n : Int) : (Int) -> Int =
+  fn(x : Int) => x + n
+\end{lstlisting}
+
+\noindent
+The inner function uses \texttt{n}, which is not its own parameter but
+\texttt{adder}'s. Lowered, the inside is gone --- lifted out to sit beside
+\texttt{adder} as an equal:
+
+\begin{lstlisting}
+fn adder$lam0(env, x):
+    cap0 = env[0]
+    t1 = x + cap0
+    return t1
+
+fn adder(n):
+    clos0 = closure(adder$lam0; n)
+    return clos0
+\end{lstlisting}
+
+The nameless function got a name, \texttt{adder\$lam0}, and moved to the top level.
+It grew a first parameter it did not have in the source, \texttt{env}, and its
+first act is to read \texttt{cap0} out of \texttt{env[0]} --- that is \texttt{n},
+the variable it captured, retrieved from a record rather than found in an enclosing
+scope, because there is no longer an enclosing scope to find it in. And
+\texttt{adder} itself no longer returns a function; it returns a \emph{closure}\index{closure} ---
+\texttt{closure(adder\$lam0; n)} --- a record that pairs the lifted function with
+the values it needs to have closed over, here the single value \texttt{n}. Calling
+the closure later will hand that record back as \texttt{env}, and the lifted
+function will unpack from it what the source once read from the air around it.
+
+Getting there is two steps the lowerer does at every lambda. First it computes the
+lambda's \emph{free variables}\index{free variables} --- the names the body uses that are neither its own
+parameters nor globals visible everywhere --- by walking the body and subtracting
+what each construct binds. \texttt{n} is free; \texttt{x} is not. Then it lifts:
+it manufactures a fresh top-level function whose parameters are \texttt{env}
+followed by the lambda's own, prefixes its body with one field read per captured
+variable, and at the original site emits the closure record holding the captured
+values in the matching order. Every lifted function takes \texttt{env} whether it
+captures anything or not, so that a caller invoking a closure never has to know or
+ask --- the calling convention is one shape, always. A lambda of several parameters
+is curried\index{currying} into single-parameter closures before any of this, so the lifter only
+ever meets the one case it knows how to handle.
+
+
+\section{The port, and the bug it found}
+
+Everything above describes what the lowerer does. Writing the Lark version of it
+--- the port that has to agree with the reference to the byte --- ran the pass into
+a wall the book has already met once, and it is worth showing where it bit the
+second time, because the second time is what turned a local shrug into an
+understood thing.
+
+The pass threads a great deal of state through a single recursive function. Lowering
+one expression needs, at once: the expression itself; the environment mapping
+source names to the operands now holding them; the read-only tables a single scan
+of the program built, the constructors of each type and the arity of each
+function; the function being emitted into, which the walk keeps handing back
+enlarged; and the bookkeeping that outlives any one function, the lambda counter and
+the growing list of lifted closures. Five things flowing through one call and coming
+back changed --- that is the shape of a lowerer written without mutation, and it is
+a demanding thing to keep straight.
+
+The wall was not there. It was in a line so small it is embarrassing. Lowering a
+binary operator, the natural code pairs the two operands into a little list to hand
+to a helper --- two operands, both of the same type, wrapped up. That expression,
+innocent as it reads, tripped the monomorphic-recursion limit
+Chapter~\ref{ch:types} diagnosed: the two operand values, arriving from two
+recursive calls to the very function being written, were forced to share a type,
+and the sharing closed a loop the checker walked until it fell over. The entire
+account --- why recursion is monomorphic, why the annotation did not rescue it, why
+the occurs check stood in the wrong place --- belongs to Chapter~\ref{ch:types},
+which tells it in full. What belongs here is only the local view: from inside the
+lowering pass it was not a diagnosis but a deformation. The pair got routed through
+a helper whose signature pins each operand to a concrete type, \texttt{lwPair},
+and the loop never closed, and the emitted code was unchanged to the byte. A
+general idea, pinned to one type for no reason a reader of this file could ever
+guess. Chapter~\ref{ch:types} names \texttt{lwPair} as one of three such scars in
+three different modules --- the second collision with a wall that was understood
+only at the third. This is where the second one happened, and what it looked like
+before anyone knew why.
+
+With the deformation in place the port agrees with the reference. The differential
+feeds both the same programs and compares the flat code they print, character for
+character; across the corpus the two match on every program that lowers to
+anything, thirty-five of them, none in disagreement. You can run it with
+\texttt{make lowertest}. The pass is faithful, the wall is worked around, and the
+flat code is ready for the thing this part exists to do: read it, and make it
+faster. That is Chapter~\ref{ch:passes}.

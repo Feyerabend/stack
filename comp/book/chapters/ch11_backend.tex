@@ -1,0 +1,316 @@
+%% The Back End
+\chapter{The Back End}
+\label{ch:backend}
+
+The optimized IR still has to become something a processor will run. There are
+two ways down, and this book takes both: emit C and let a C compiler finish the
+job, or emit machine instructions directly and take responsibility for the
+registers yourself. The first is what we ship. The second is what teaches you
+what the first is hiding. And between them sits a bug that neither path could
+have found alone --- a bug that only appeared when the compiler was made to
+compile itself. That bug is the spine of this chapter; the two backends are the
+shoulders it hangs from.
+
+
+\section{TAC to C, again}
+
+There are now two C emitters in this compiler, and it is fair to ask why. The
+first, in Chapter~\ref{ch:emitter}, reads the \emph{syntactic} tree the parser
+produced and links its output against a hand-written runtime; it was built to
+close the bootstrap loop and knows nothing of types or optimization. The second,
+\texttt{optimize/oracle/emit\_tac\_c.py} and its Lark port
+\texttt{optimize/lark/emit\_tac\_c.lark}, reads the \emph{flat} code of
+Chapter~\ref{ch:ir} after the passes of Chapter~\ref{ch:passes} have run over it.
+It sits at the bottom of the optimizing pipeline:
+
+\begin{lstlisting}
+parse -> typecheck -> lower -> optimize -> emit C
+\end{lstlisting}
+
+\noindent
+The reason for a second emitter is not redundancy but \emph{level}. The first
+emitter works from a tree, where a single source expression is still a nested
+shape; it must walk that shape and invent the temporaries and control flow C
+wants. The optimizer has already done that work --- flattening,
+folding, threading temporaries, deleting the dead --- and thrown away nothing a C
+compiler could use. Emitting C from the optimized IR is therefore almost a
+transcription: each three-address instruction becomes one line of C. Here is
+\texttt{sq(x) = x * x}, taken verbatim from the emitter's output at O1:
+
+\begin{lstlisting}
+static lkw lk_sq(lkw v_x) {
+  lkw v_t0 = 0;
+  v_t0 = (v_x * v_x);
+  return v_t0;
+  return (lkw)0;
+}
+\end{lstlisting}
+
+\noindent
+Every temporary the optimizer named becomes a local; every instruction becomes an
+assignment; the machine word is \texttt{lkw}, a full-width integer wide enough to
+hold either a boxed pointer or a raw function address. The second \texttt{return}
+is unreachable --- a trap the emitter plants after every function body so that a
+control-flow path the exhaustiveness checker already proved dead still has
+somewhere to land in C, which does not know it is dead. It is the same
+belt-and-braces reflex as the match-failure trap of Chapter~\ref{ch:lowering},
+and the same honesty: the compiler emits the guard it can prove it will never
+need, because the cost is one line and the alternative is a warning from clang.
+
+One deliberate departure from Chapter~\ref{ch:emitter}'s emitter is worth naming.
+That one linked against a shared runtime; this one inlines everything --- the bump
+heap, the string routines, the float and show and I/O helpers --- into a single
+self-contained C file that compiles with a bare \texttt{clang out.c -o out} and no
+link step. The two emitters are independent witnesses to the same meaning, reached
+from two different intermediate forms, and each is differentially checked against
+the interpreter. That independence is about to matter.
+
+
+\section{The real machine, briefly}
+
+The C emitter never sees a register. It writes \texttt{v\_t0}, \texttt{v\_t1},
+\texttt{v\_x} and leaves it to clang to decide which of those live in the
+processor's registers and which spill to the stack. The second way down --- the
+one that emits RISC-V\index{RISC-V} assembly directly --- has to make those
+decisions itself, and doing so is the clearest possible window into the work the C
+compiler was quietly doing on our behalf. Here is the same \texttt{sq} function,
+now as assembly the compiler emitted for a real board:
+
+\begin{lstlisting}
+sq:
+  ...
+  mv   s11, a0
+  mv   t0, s11
+  mv   t1, s11
+  mul  t2, t0, t1
+  mv   s10, t2
+  mv   a0, s10
+  ...
+\end{lstlisting}
+
+\noindent
+The multiply is one instruction; the five moves around it are the price of not
+being clever. The argument arrives in \texttt{a0}, is copied to \texttt{s11},
+copied again into both \texttt{t0} and \texttt{t1} so the multiply can read it
+twice, and the result is walked back out through \texttt{s10} to \texttt{a0}. A
+person would have written \texttt{mul a0, a0, a0}. The gap between those two is
+what register allocation\index{register allocation} is for.
+
+The allocator that produced this is linear scan\index{linear-scan register allocation}
+(\texttt{optimize/\allowbreak oracle/\allowbreak regalloc.py}, after Poletto and Sarkar): lay the
+instructions out in a line, compute each value's live interval\index{live interval} --- the span from
+its first definition to its last use --- and walk the intervals in order of start
+point, handing each the first of eleven callee-saved registers not currently
+busy. When they run out, spill\index{register spilling} the interval that ends furthest away. It is one
+pass, it is fast, and it never reconsiders. Its weakness is on display above: it
+never notices that \texttt{s11} and \texttt{t0} hold the same value and could
+share a register, so the copies survive.
+
+The textbook cure is to see allocation as \emph{graph colouring}\index{graph colouring}
+(\texttt{optimize/\allowbreak oracle/\allowbreak coloring.py}). Build an interference
+graph\index{interference graph}: one node per value, an edge between any two
+values that are ever live at the same moment. A colouring of that graph with $k$
+colours --- assigning colours so no edge joins two nodes of the same colour --- is
+a register assignment using $k$ registers, and a node that cannot be
+coloured is one that must be spilled. Because the graph also records which values
+are copies of each other, the colourer can \emph{coalesce}\index{coalescing} them --- give a value
+and its copy the same register on purpose --- and the redundant \texttt{mv}
+collapses to \texttt{mv sX, sX}, which the later peephole\index{peephole optimization} deletes. Chaitin's\index{Chaitin, Gregory}
+observation was that this problem is NP-complete in general and yet routine in
+practice, because the graphs real programs produce are not adversarial. Three
+pages of graph algorithm buy back what linear scan left on the floor --- and,
+more to the point of this book, they show you the shape of the thing clang does
+for the C path in silence. This is a sidebar, not a second compiler: the exercises
+at the end of the chapter ask you to port the colourer, and it is there that the
+one genuinely new idea in it comes out.
+
+
+\section{A bug the fixpoint found}
+
+Here is where the two backends earn their keep, because a fault lived in the
+gap between them and nothing short of the compiler compiling itself would
+route a program through it.
+
+In the flat code, two different source constructs arrive wearing the same
+clothes. A \texttt{match} on a constructor lowers to a tag test --- read the
+value's integer tag, compare it against a constant --- and shows up as
+\texttt{t == 3}. A comparison of two strings, \texttt{name == "let"}, also lowers
+to \texttt{t == <const>}. The TAC-to-C emitter, reading only the instruction, saw
+an equality against a constant and compiled it the one way it knew: an integer
+comparison. For a genuine tag test that is correct. For a string comparison it is
+nonsense --- it compares a heap pointer against a small integer, and the two are
+never equal.
+
+The one place this mattered was the lexer. Deep in it, a function decides whether
+an identifier is actually a keyword by comparing it against \texttt{"fn"},
+\texttt{"let"}, \texttt{"if"}, and the rest. Compiled through the native path,
+every one of those comparisons was an integer test that always failed, so every
+keyword was classified as an ordinary name. Feed the parser a token stream in
+which no keyword is a keyword and it descends into a production that can never
+complete, calls itself, and does it again --- unbounded recursion, a blown C
+stack, and a segmentation fault inside a generated function called
+\texttt{lk\_pDecls}.
+
+Notice what did \emph{not} catch this. The interpreter of
+Part~\ref{part:selfhost} compares strings correctly, so the differential test
+against the interpreter passed. The first C emitter of Chapter~\ref{ch:emitter}
+was never on this path. Every check the book had built so far held two things
+against each other and looked for a disagreement, and here the two things that
+disagreed --- the interpreter and the native backend --- were never directly
+compared, because the pipeline that used the native backend was the
+\emph{optimizing self-compile}, and until the compiler was pointed at its own
+source, no test program in the corpus exercised a dynamic string comparison in
+native code at all. The bug needed a specimen large and self-referential enough
+to use every feature the compiler itself uses. The only such specimen is the
+compiler.
+
+So the fixpoint of Chapter~\ref{ch:fixpoint} found it: compile the compiler with
+the compiler, run the result, watch the self-built parser loop and die. And
+because the fault was in emitted C and not in any Lark source, it was run to
+ground with a C debugger pointed at generated code --- stepping through
+\texttt{lk\_pDecls} until the integer comparison that should have been a string
+comparison stood exposed. The fix disambiguates the two cases by data flow: thread
+through the emitter, per function, the set of temporaries that are the destination
+of a get-tag instruction. If the compared temporary is one of those, it is a
+genuine tag test and stays an integer comparison; otherwise it is a string
+comparison and lowers to a call to the string-equality routine. The same
+correction went into both the oracle emitter and its Lark port, so the two stay
+byte-for-byte in step.
+
+The lesson generalises past the incident. Differential testing finds any bug that
+makes two implementations disagree, and it is worth every bit of the trust this
+book has placed in it. But it is blind to a fault that lives in a path neither of
+the two witnesses travels, and a compiler has more paths than any small test
+exercises. The fixpoint is a different instrument. It does not compare two things;
+it feeds the compiler the one input guaranteed to use every construct the compiler
+is built from, and lets the program fall over if any of them is wrong. It is the
+largest test a compiler can be given, and it is free, because the compiler was
+lying around.
+
+
+\section{The last link}
+\label{sec:silicon}
+
+Every check in this book so far has had the same shape. Two implementations of
+the same idea are made to disagree, and where they do not disagree, we call the
+thing correct. The lexer against the oracle's lexer, the optimizer against the
+unoptimized run, the compiler against itself across a fixpoint. It is a powerful
+method --- it found every bug in Part~\ref{part:selfhost} --- and it has a ceiling, which
+this chapter is where you finally hit.
+
+The ceiling is this: \emph{agreement between two implementations is evidence
+about their relationship, not about the world.} Our back end emits RISC-V\index{RISC-V}
+assembly and so does the oracle, and the two agree byte for byte on every program
+in the corpus. What that establishes is that the port was faithful. It cannot
+establish that either is right about the processor, and the reason is that the two
+are not independent witnesses: one was translated from the other, so they inherit
+each other's misunderstandings along with each other's logic. A frame layout off by
+one word, a spill to the wrong stack slot, a tail call that quietly clobbers a
+register the caller wanted back --- every one of these survives byte-identity, and
+every one of them is invisible to an emulator that was written from the same
+assumptions as the compiler. Differential testing\index{differential testing} cannot see a shared
+blind spot. It can only see a difference, and there is no difference to see.
+
+There is one authority on what a processor does with an instruction, and it is
+that processor. So at the end of a chain of models, each checked against the model
+beside it, you eventually have to walk out of the building and consult the thing
+itself.
+
+We did, and the nine programs printed on a real board\index{Pico} what the interpreter\index{CEK machine} in
+Part~\ref{part:selfhost} says they should print --- including the parser, which is to say
+Lark's own parser running on a microcontroller with a couple of hundred kilobytes
+of memory, compiled by a compiler written in Lark, producing the same trees it
+produces on a workstation. The allocator survives contact with silicon. That claim
+is the only one in this chapter that no amount of further testing on a workstation
+could have produced, and it is why the last link has to be a physical one.
+
+
+\subsection*{The instrument and the specimen}
+
+Getting that sentence took a day, and almost none of the day was spent on the
+compiler. The board was silent --- not wrong, silent --- and the hypotheses arrived in
+order of glamour: a code generation bug, a linker script, a hardware fault, a
+subtlety of the processor. Each was investigated. Each was innocent. The fault was
+in the program that was \emph{reading} the board, which was discarding the output
+before it looked at it, for reasons that are a matter of a default argument in a
+standard library and are of no interest to anyone.
+
+The generalisation is worth more than the incident, and there are two.
+
+The first is that \textbf{a test that has never passed is not evidence about the
+system under test. It is evidence about itself.} This is the oldest rule in
+experimental work and it does not survive the trip into software, where we are used
+to tests that are born working and only later break. A new harness is an
+uncalibrated instrument. Its first reading is a claim about two things at once ---
+the specimen and the apparatus --- and until it has been made to produce a known
+result, you cannot tell which of the two it is telling you about. We had a harness
+whose entire life history was a single observation, silence, and we spent a day
+reading that silence as a statement about a microcontroller.
+
+The second is the move that ended it, which is the cure for the first:
+\textbf{run the new instrument against a known-good specimen before you trust what
+it says about an unknown one.} We flashed an old image, one built months earlier by
+a pipeline we trusted and verified on that same board at the time. It was silent
+too --- and a program known to work cannot be a bug in the compiler that did not
+produce it. That one observation collapsed the search inward from the silicon to
+the toolchain to the compiler to the apparatus, in about ninety seconds, having
+been available from the first minute.
+
+Which is, of course, the method of this entire book, turned around and pointed at
+the method itself. Hold something you are sure of against the thing you are unsure
+of, and let the difference speak. It works on compilers. It works on the tools you
+use to test compilers. The only mistake is to assume you know, in advance, which of
+the two you are currently holding.
+
+
+\section*{Exercises}
+\addcontentsline{toc}{section}{Exercises}
+
+\begin{exercise}[Read the spills]
+Compile \texttt{03\_primes.lark} to assembly and find the stack traffic. The
+linear-scan allocator in \texttt{optimize/oracle/regalloc.py} assigns registers by
+scanning live intervals in order of start point, and when it runs out it spills the
+interval that ends last. Identify one value that is spilled and reloaded, and say
+what a human would have done instead. You are not asked to fix it --- only to see it,
+because everything that follows is motivated by what you find here.
+\end{exercise}
+
+\begin{exercise}[Colouring, on paper]
+The interference graph of a function has one node per value and an edge between any
+two values that are live at the same time; a $k$-colouring of it is a register
+assignment using $k$ registers, and a value that cannot be coloured must be spilled.
+Build the graph for \texttt{sum\_to} by hand from the liveness information the
+optimizer already computes. How many registers does it need? Compare that with what
+linear scan gives it. (Chaitin's insight was that this is graph colouring, which is
+NP-complete in general and yet perfectly tractable in practice, because the graphs
+that compilers produce are not adversarial.)
+\end{exercise}
+
+\begin{exercise}[The allocator, ported \normalfont{--- large}]
+\texttt{optimize/oracle/coloring.py} and \texttt{optimize/oracle/igraph.py} implement
+what the previous exercise did on paper. Port them to Lark and swap the result in at
+the allocator hook, so that the self-hosted back end can generate code either way.
+
+This is the largest exercise in the book, and it differs from every port that came
+before it in one respect that is worth dwelling on. Every other component in these
+three parts was checked by demanding \emph{byte-identical} output against the
+oracle --- and a colouring allocator, correctly ported, will not give you that. It
+will assign different registers, spill different values, and emit different assembly
+than linear scan does, and it will be right. The differential you need is therefore a
+weaker one, and it is the first genuinely interesting test in this project: two
+allocators must produce \emph{different assembly with identical behaviour}.
+
+Which is to say the exercise quietly asks you to give up the standard this book
+has been built on, and to notice what you get in exchange. Byte-identity was never
+the goal; it was a proxy for behavioural equivalence that happened to be free.
+Here it stops being free, and you have to say what you actually meant.
+\end{exercise}
+
+\begin{exercise}[Peepholes]
+After the allocator runs, the instruction stream contains moves from a register to
+itself, loads of values that were just stored, and branches to the next instruction.
+Write a pass that removes them, and confirm on the board that the programs still
+print what they printed before. Then ask the question this chapter asked: how would
+you know if it were wrong?
+\end{exercise}
+

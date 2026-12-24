@@ -1,0 +1,148 @@
+%% Emitting C
+\chapter{Emitting C}
+\label{ch:emitter}
+
+An interpreter runs a program. A compiler writes a program that runs. The last
+piece of the port is the code generator\index{code generator}: the part that reads a Lark program and
+writes out C --- real, compilable, ugly, fast C. Once this works in Lark, every
+part of the compiler exists in Lark, and the ladder of
+Chapter~\ref{ch:fixpoint} can be climbed.
+
+There is one thing to admit at the outset, because it shapes everything the
+emitter does. It works from the \emph{syntactic} tree --- the one the parser
+produced in Chapter~\ref{ch:parser} --- and not from the typed tree the checker
+produced in Chapter~\ref{ch:types}. It reads structure, names, and literals; it
+never consults an inferred type. That is an accident of history more than a
+design: the first compiler to close the loop needed only to lex, parse, and
+print, so the emitter was built to run on what the parser hands it, and the type
+checker sits to one side. Part~\ref{part:optimize} undoes the accident --- its
+optimizing path runs on a typed intermediate form --- but for the purpose of
+building itself, the compiler discovered it did not need the types to emit correct
+C, and so this emitter does without them.
+
+
+\section{Why C and not machine code}
+
+The plain answer is that C is a portable assembler, and writing one more
+assembler by hand is work the world has already done better than we will.
+
+A code generator that emits real machine code has to choose registers, lay out
+stack frames, respect one processor's calling convention, and then do all of it
+again for the next processor. Emitting C hands every one of those problems to a
+tool that has spent forty years getting them right. The Lark emitter produces C;
+a C compiler turns that into machine code for whatever the reader is sitting in
+front of. Portability comes free, a mature optimizer comes free, and the emitter
+itself shrinks to something you can hold in your head: a few hundred lines that
+walk a tree and print text.
+
+What you give up is control and directness. You cannot see, in the emitter,
+which instructions will run --- that is now the C compiler's business ---
+and you inherit C's sharp edges, its undefined behaviour and its readiness to
+believe whatever the generated code claims. You also give up the pleasure of the
+thing, the feeling of having built the tower all the way to the ground. So the
+book does not leave it here: Part~\ref{part:optimize} goes the rest of the way
+down, emitting real machine code for a RISC-V processor and doing its own register
+allocation. This chapter is the pragmatic shortcut that gets a working,
+self-hosting compiler first; the ground floor comes later, on purpose.
+
+
+\section{A tree walk that prints}
+
+The emitter's shape is the simplest a compiler stage has: one function per kind of
+node. \texttt{emitExpr} handles expressions, \texttt{emitPat} handles patterns,
+smaller helpers handle arms and declarations. Each one looks at the node it was
+given, emits some C, and --- where the node has children --- calls the matching
+function on each child. A tree walk that, instead of computing a value, prints.
+
+The catch is the buffer. In Python the emitter appends each line to a growing list
+and hands out fresh variable names from a counter it bumps as it goes. Lark has
+neither a mutable list nor a mutable counter: nothing can be changed in place. So
+the state that Python mutates has to be \emph{threaded}\index{state threading} instead --- passed in,
+returned modified, passed on. The emitter carries one value, an \texttt{Emit},
+through every call:
+
+\begin{center}
+\begin{tabular}{@{}lp{8.4cm}@{}}
+\toprule
+four counters & the next fresh C name for an expression, a pattern, a
+  declaration, an arm --- so \texttt{t0}, \texttt{t1}, \texttt{t2} never collide \\
+a line buffer & the C emitted so far, as a list of strings \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Every function takes an \texttt{Emit} and returns a pair: its result, and the
+\texttt{Emit} as it now stands, with more names spent and more lines added. Where
+Python wrote \texttt{self.emit(line)} and moved on, Lark writes ``here is the
+buffer with one more line in it'' and passes it along. It is more verbose and it
+hides nothing --- the emitter's entire state is one value you could print.
+
+That threading is also where the chapter's real trick lives, because the goal is
+not merely correct C but the \emph{same} C, byte for byte, as the Python emitter
+produces. The two have to agree on the name of every temporary. Python allocates a
+node's C name on the way \emph{in} --- before it visits the children --- but
+appends the node's own line on the way \emph{out}, after the children have
+emitted theirs. The Lark emitter does the very same dance: take a fresh name
+first, thread the children, emit this node's line last. Get that order wrong and
+the C is still correct and still compiles --- it just numbers its temporaries
+differently, and the byte-for-byte comparison fails. Matching the reference to the
+byte means matching not just what it emits but the order in which it decides to.
+
+
+\section{Representing Lark values in C}
+
+C does not have Lark's values, so the emitter has to build them. Every Lark value
+becomes a \emph{tagged word}\index{tagged word}: a single machine word that is either a small integer
+outright or a pointer to something in memory, with a tag that says which and, for
+the pointers, what shape sits at the other end --- a closure, a constructor, a
+tuple. A \texttt{match} in Lark becomes, in the emitted C, a look at the tag and a
+branch on what it finds.
+
+Everything that does not fit in a word --- the closures, the constructors, the
+tuples --- lives in an arena\index{arena allocation}: one large block of memory that the runtime hands out
+a piece at a time, moving a pointer forward with each allocation. And it never
+moves the pointer back. Memory is allocated and never freed. There is no garbage
+collector\index{garbage collection}, and that absence is deliberate: a collector is a substantial program
+with subtle invariants, and leaving it out keeps the runtime small enough to read
+in a sitting. A program that runs, produces its answer, and exits never misses the
+memory it did not reclaim; the operating system takes it all back at once.
+
+This is a decision with a bill attached, and the bill comes due later. When the
+compiler is asked to compile something very large --- its own source, in
+Chapter~\ref{ch:selfopt} --- ``allocate and never free'' means the arena grows for
+the entire length of the compile, and a string-join buried in the emitter that
+looked linear turns out to recopy its output as it goes, so the memory climbs into
+the gigabytes. None of that is visible on a small program, and none of it is wrong
+--- the C is identical either way. It is a performance characteristic, named here
+so that when it returns in Part~\ref{part:optimize} it arrives as a consequence
+already on the record, not a surprise.
+
+
+\section{Byte-identical C}
+
+The test is the one every port in this book faces. The Lark emitter and the Python
+emitter are run on the same corpus, and their output --- C source, not a value
+this time --- is compared byte for byte. Across the corpus, \texttt{emit\_c.lark}
+produces C identical to \texttt{emit\_c\_ast.py} on all thirty-eight programs that
+compile, with none in disagreement. The seven it does not compare are the error
+suite: programs written to be rejected, which have no C to hold up against
+anything.
+
+There is one fair asterisk on ``byte for byte,'' and it is worth stating rather
+than burying. The Python emitter names a wildcard parameter --- the \texttt{\_} you
+write when you must name an argument but will not use it --- from an internal
+counter that is not stable between runs. That single token is normalised on both
+sides before the comparison, because it is genuinely arbitrary on both sides;
+everything else is compared as emitted. It is the one place the differential looks
+past a difference, and it does so because the difference is noise in the reference,
+not signal in the port.
+
+The largest single output is the C for the self-hosted parser of
+Chapter~\ref{ch:parser} --- a thousand lines of Lark become the better part of a
+thousand lines of C, and that C is identical, character for character, whether the
+emitter that produced it was written in Python or in Lark. With that, the port is
+complete. Every stage of the compiler --- the lexer, the parser, the type checker,
+and now the emitter --- exists in Lark, checked against its Python original and
+found to agree. What has not yet been shown is that these stages, run on their own
+source, produce a compiler that produces itself. That is the loop, and closing it
+is the next chapter.

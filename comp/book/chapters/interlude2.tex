@@ -1,0 +1,122 @@
+%% Interlude: The Quadratic Wall
+\chapter*{Interlude: The Quadratic Wall}
+\addcontentsline{toc}{chapter}{Interlude: The Quadratic Wall}
+\markboth{Interlude: The Quadratic Wall}{}
+
+More than once in this project, a program that was plainly correct became
+unusable at scale for one reason: an operation that looked like appending to a
+collection was, underneath, copying the collection wholesale. It happened in the
+emitter, joining lines of output. It happened again in the type checker, threading
+a substitution. It happened a third time in the optimizer of
+Chapter~\ref{ch:selfopt}, deciding whether a sweep had changed anything. Each was
+written by people who had already met the last one. This interlude is about why
+purely functional code keeps setting this trap, and how to recognise it before the
+machine runs out of memory.
+
+
+\section*{An append that is a copy}
+
+The trouble begins with a fact so ordinary it is invisible. In a language with
+mutable memory, appending one item to a list is a constant-time act: find the end,
+write one cell. In a language without it --- a language where a list, once made,
+never changes --- there is no end to write to. To ``append'' is to build a new list
+that has the old one's contents \emph{and} the new item, and building it means
+walking the old one. Appending to a list of length $n$ costs $n$. Do it once, and
+nobody notices. Do it inside a loop, appending as you go, and the cost is
+$1 + 2 + \cdots + n$, which is $n^2/2$: the same quadratic\index{quadratic blowup} that turns a program
+that runs in a second on a small input into one that exhausts the machine on a
+large one, with no error, no wrong answer, and nothing to point at.
+
+The same shape hides in string building (a string is a list of characters) and in
+any structure you grow by re-deriving it. And it is invisible under the very
+conditions this book works under, because the reference implementations are written
+in Python, where a list \emph{does} have a mutable end and a dictionary \emph{does}
+have constant-time lookup. The Python optimizer builds its output by appending to a
+list and joining it once; it interns its string constants in a \texttt{dict}. Both
+are $O(1)$ operations that CPython performs in place, and so the quadratic is simply
+absent from the oracle. It appears only in the port --- and it appears there not as
+a bug the port introduced, but as a cost the oracle was hiding all along.
+
+
+\section*{The three faces}
+
+The first face was the emitter's line join. Assembling the output C meant gluing
+thousands of lines together with newlines, and the natural recursive form ---
+\emph{this line, then a newline, then the join of the rest} --- re-copies the entire
+growing tail at every step. On the emitter's own output it drove the arena past
+three gigabytes. Rewriting the join to combine lines in balanced pairs, halving the
+count at each level instead of peeling one line at a time, brought the same output
+down to under two hundred megabytes. Not one byte of the C changed; concatenation
+does not care how you parenthesise it.
+
+The second face was subtler and lived in type inference. The checker threads a
+substitution --- a growing map from type variables to types --- and to apply it, it
+walked the map end to end, once per node of the program, as the map itself grew with the
+program. Two quadratics, braided. The reference hid both behind a dictionary; the
+port, carrying the substitution as an association list, paid for both, and the
+self-compile overflowed twelve gigabytes. The cure was to stop scanning: a
+closed-over piece of the map can be recognised and skipped whole, and the map itself
+became a balanced search tree, so a lookup that had been a walk became a descent.
+Again the output did not move by a byte.
+
+The third face is the one Chapter~\ref{ch:selfopt} told: to know when to stop
+sweeping, the optimizer rendered the entire program to a string and compared it
+against the previous sweep's string --- the append-is-a-copy trap wearing the mask
+of a mere equality check, in the one part of the optimizer that produces no output
+at all. Comparing the two programs by walking their structure and stopping at the
+first difference, instead of rendering both, retired it.
+
+Three subsystems, three authors' worth of hindsight, one mistake. That is the
+measure of how well it hides.
+
+
+\section*{The constant that proves it}
+
+The reason it hides is that it does not look like a bug; it looks like a program
+that needs more memory. So the useful question is how to tell quadratic \emph{work}
+from a genuine leak, and there is a clean test. A leak grows with what the program
+keeps \emph{alive}: hold on to more, and memory climbs in proportion. Quadratic
+work grows with something else --- with the total churn, the corpses of intermediate
+values that were dead the instant after they were copied --- and it climbs as the
+\emph{square} of the output size. Measure both, and the two hypotheses separate.
+
+We measured. Across the compiler's self-compilation, over a range of input sizes
+spanning a hundred and eighty to one, the peak heap divided by the square of the
+emitted bytes stayed near a single constant, around $0.025$. A ratio that holds
+steady across that span is not a coincidence and it is not a leak; a constant of
+$\text{heap}/\text{output}^2$ \emph{is} the statement that the work is quadratic in
+the output. The live set, measured alongside, was linear throughout. Nothing
+was being retained that should have been freed. Memory was being spent, in
+enormous quantity, on values that were already garbage --- generated, copied past,
+and abandoned, faster than any amount of freeing could have kept up with, because
+the fault was in the generating, not the keeping.
+
+
+\section*{Does Lark need a garbage collector?}
+
+A reader who has followed the memory numbers --- three gigabytes, twelve, five and a
+half --- will by now be asking the obvious question, and it deserves a straight
+answer. The instinct is that a language which piles up this much dead memory must
+need a collector to sweep it away. The instinct is wrong, and the measurement above
+is why. A tracing garbage collector\index{garbage collection} earns its keep when a program cannot tell which
+of the things it is holding are still needed --- when liveness is tangled and must be
+discovered by chasing pointers. That was never our situation. The live set was
+linear and known; the heap filled not with things we might still need but with
+things provably finished the moment after they were made. Collecting them would
+have worked, but at the price of the one property the language was built to keep:
+determinism, the absence of a pause whose timing you do not control.
+
+There is a better answer, and it is the one the type system of
+Chapter~\ref{ch:types} already points at. Lark's affine discipline tracks how many
+times each value may be used, which is to say it already knows when a value's last
+use has gone by. A value known to be finished need not wait for a collector to
+notice; it can be reclaimed --- or, better, its memory reused in place for the value
+that succeeds it --- at a moment the compiler can name, deterministically, with no
+scan of the heap. Reset an arena at the boundary of a compiler phase; reuse an
+affine-dead cell for the record about to replace it. This is not garbage collection
+made faster; it is garbage collection made unnecessary, by a language that knows
+enough about ownership never to have generated the garbage as a mystery in the first
+place. It is also the doorway into Part~\ref{part:prove}, where knowing what a
+program is allowed to do with its values stops being a performance trick and becomes
+the subject itself.
+

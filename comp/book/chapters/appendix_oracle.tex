@@ -1,0 +1,110 @@
+%% What We Changed in the Oracle
+\chapter{What We Changed in the Oracle}
+\label{app:oracle}
+
+Every green count in this book is a claim of one shape: \emph{the port cannot be
+told apart from the reference}. Every such claim is empty if the reference moves
+and nobody writes down how. You can always reach agreement by walking toward each
+other.
+
+The reference moved. This appendix is the ledger, and it exists because for most
+of the project it did not --- we would have told you, in good faith, that the
+oracle had been thawed three times, and we would have been wrong. The number is
+kept in the repository now, and it is regenerated from the version history rather
+than from anyone's memory, because a ledger you maintain by remembering is a
+ledger about your memory.
+
+Since the port began, the Python oracle has taken roughly three and a half
+thousand added lines across thirteen files. Most of that is harmless. The point of
+sorting it is that ``harmless'' is a claim too, and it needs saying which kind.
+
+\section*{Additions: new files}
+
+Three files are new --- the optimizing passes, the second code generator, and a
+register allocator. They are a \emph{second axis} (Part~\ref{part:optimize}) built
+beside the checking path rather than through it. Nothing that any earlier baseline
+pinned could move, because none of this code existed when those baselines were cut
+and nothing on the old path calls into it. This is the cheap kind of change, and
+it is the only kind that needs no defence.
+
+\section*{Growth: the language got bigger because the port needed it}
+
+Eight primitives were added to Lark during the port, and every one of them was
+added because the compiler could not otherwise be written:
+
+\begin{center}
+\begin{tabular}{lll}
+\textbf{primitive} & \textbf{added for} \\
+\hline
+\texttt{string\_length} & measuring how long the source is \\
+\texttt{string\_index} & indexing the source text \\
+\texttt{string\_slice} & taking a token out of it \\
+\texttt{char\_to\_string} & building a string back up \\
+\texttt{string\_to\_int} & scanning an integer literal \\
+\texttt{string\_to\_float} & scanning a float literal \\
+\texttt{read\_all} & reading a whole program from standard input \\
+\texttt{float\_to\_bits} & emitting a float constant bit-exactly \\
+\end{tabular}
+\end{center}
+
+When the port began, Lark could compare strings and concatenate them, and that was
+all. It could not look inside one. You cannot write a lexer in a language that
+cannot index a string, and so the first milestone of the entire project
+(Chapter~\ref{ch:bootstrap}) was not a line of the compiler --- it was making the
+language capable of having a compiler written in it.
+
+This is the price of self-hosting, and the reason it is worth putting in an
+appendix rather than a footnote is that \textbf{it is paid in the language, not in
+the compiler, and it is almost never quoted}. Every self-hosting claim you have
+ever read has some version of this table behind it, and most of them do not show
+it to you. Ours grew by eight. A language that had been designed for
+self-hosting from the start would have had them already, and would have been a
+different language, and the exercise would have proved less.
+
+None of these changed an answer the oracle already gave. They extended what it
+could be asked. That is a real distinction and it is doing real work here --- but
+it is not the same as ``the oracle was frozen'', and we should not have implied
+that it was.
+
+\section*{Corrections: the oracle was wrong}
+
+Two, and they are the ones that matter, because each of them re-opened --- in
+principle --- every fixpoint and every pinned count in this book, and each had to
+be gated on all of them coming back unchanged.
+
+The first is the string/codepoint confusion of Chapter~\ref{ch:bootstrap}: the
+oracle read characters out of strings as Unicode codepoints and wrote them back as
+bytes, so the two operations stopped being inverses above \texttt{U+007F}. The port
+was right; Python was changed to match.
+
+The second is the subject of Chapter~\ref{ch:types}, and it is the better story: a
+function with a complete type signature could not recurse polymorphically, because
+the checker computed its type from the signature and then threw that answer away.
+The symptom was not a rejection but a non-terminating type check. It was worked
+around three times, in three different modules, before anybody understood what it
+was.
+
+A third entry belongs here for honesty's sake, though it is a test and not the
+compiler. The expected output of the one test that covers the eight primitives
+above is embedded in the test file as a comment. Somebody extended the test and did
+not grow the comment, so the suite reported one failure for weeks, the failure was
+never real, and everyone learned to scroll past it. An expectation that has stopped
+covering the program has stopped being a claim about it --- which is the same
+disease as a stale baseline, one level further down, and it is worth knowing that
+it can happen to you at every level at once.
+
+\section*{Why this matters more than it looks}
+
+The oracle\index{oracle} is not a fixed point. It is a \emph{tracked} point --- and that is the
+best that is actually available, and it is fine, \emph{so long as the tracking
+exists}. What is not fine, and what we did for several months, is to believe in the
+freeze while quietly editing the thing that was frozen.
+
+The reason to be strict about this is that it does not end with the port.
+Part~\ref{part:optimize} argues that an optimization is correct when it does not
+change what the program says, and every one of those arguments is made against the
+same reference. Anything built after that --- a proof system, a verified pass,
+whatever comes next --- inherits the same dependency. If the reference drifts in
+silence, then what you have proved is that two things you were adjusting toward
+each other eventually met, which is not a theorem about compilers. It is a theorem
+about you.

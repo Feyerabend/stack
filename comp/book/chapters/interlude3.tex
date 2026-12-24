@@ -1,0 +1,97 @@
+%% Interlude: The Equality Seam
+\chapter*{Interlude: The Equality Seam}
+\addcontentsline{toc}{chapter}{Interlude: The Equality Seam}
+\markboth{Interlude: The Equality Seam}{}
+
+One operator lives in three worlds, and the three do not agree.\index{equality seam} To the type
+system, \texttt{==} is polymorphic: any two values of the same type may be
+compared. To the refinement logic, it is reflexive: \texttt{x == x} is valid,
+because congruence closure \emph{is} the axioms of equality and nothing else. To
+the machine, it is partial: implemented for integers and floats, an error for a
+string, a constructor, a tuple, a function. Every seam in this part of the book
+is a disagreement between two of those worlds, and this interlude walks the
+pair of seams that taught us the most.
+
+\paragraph{Float: an equality that exists and lies.}
+The first seam is the loud one. A Float has an \texttt{==}, and it lies: no float
+equals NaN, itself included, so \texttt{x == x} is false at run time for the one
+value that breaks it. A logic in which \texttt{x == x} is unconditionally valid ---
+which congruence closure must be, or it is not the theory of equality --- therefore
+proves a thing the machine will contradict the moment a Float appears. That is the
+first shape of Chapter~\ref{ch:adversary}'s false proofs, and the cure is blunt:
+make Floats \emph{unspeakable} in the logic. No term is ever built at the sort of
+floats, and so no reflexivity axiom is ever applied to one.
+
+What is worth stopping over is that this single rule is enforced by two different
+mechanisms, chosen by whether a formula is optional or mandatory at the point the
+Float turns up. Where the checker merely \emph{might} say something --- a Float
+sitting as a field of a record it is reasoning about --- it says nothing, and the
+silence is sound: the value flows untouched, the surrounding integer obligations are
+still raised and still caught. Where the checker \emph{must} produce a formula and a
+Float is all it has, silence is not available, and it refuses outright:
+
+\begin{lstlisting}[style=vfail]
+refinement error: not a predicate in the decidable fragment: (v > 0.0)
+\end{lstlisting}
+
+\noindent for a Float written into a refinement predicate, and
+
+\begin{lstlisting}[style=vfail]
+refinement error: measure 'bx', arm 'B': not expressible in the predicate language: g
+\end{lstlisting}
+
+\noindent for one reached inside a measure. Same fact --- Floats have no interior the
+logic may name --- realised as silence in one place and an error in another, both
+sound, each pinned by its own fixture.
+
+\paragraph{String and function: an equality that does not exist and is believed.}
+The second seam is the quiet one, and it is the first at opposite polarity. The logic
+grants \texttt{s == s} for a string, because it must; withholding reflexivity from a
+value would make congruence closure unsound. But the machine implements \texttt{==}
+for integers and floats and nothing else, and on a string it raises \texttt{cannot
+apply '=='} before either branch of a comparison is taken. So a program can be proved
+and still refuse to run:
+
+\begin{lstlisting}[style=prog]
+fn f(s : String, d : Int) : Int =
+  if s == s then 0 else div(100, d)
+\end{lstlisting}
+
+\vlabel{okgreen}{verdict}
+\begin{lstlisting}[style=vok]
+ok: 2 obligation(s) proved
+\end{lstlisting}
+
+\noindent The checker proves the division in the else branch, and it is right to,
+on its own terms: \texttt{s == s} is valid, its negation unsatisfiable, the else
+branch dead code, and dead code proves anything put to it, division by \texttt{d}
+included. The machine never reaches that division --- it raises on the operator
+first. So there is no division by zero: the narrow promise a proof makes here, that
+a proved program will not divide by zero or step outside an array, is kept, because
+the crash preempts the branch. But the proof leaned on an equality the machine does
+not provide, and this row is \emph{proved} in a strictly weaker sense than every
+other in the suite. That distance is the seam. For a function the granted equality is
+not merely unimplemented but undecidable; there is nothing one could wire up.
+
+\paragraph{The fix that was vetoed.}
+There is an obvious way to close the string half: route the runtime \texttt{==}
+through the value-equality helper the machine already uses to match structures, and
+\texttt{s == s} becomes \texttt{true} and the program runs. Tried against the nets
+first, in the discipline Chapter~\ref{ch:adversary} insists on, it produced a false
+proof on the bench --- the tenth, the one that never shipped. The helper returns
+\texttt{false} for a function, so a branch the checker had proved dead came alive and
+divided by zero. A sound closing is a rung of its own; it was priced, written down,
+and parked. A documented seam is a smaller debt than an undocumented false proof.
+
+\paragraph{The moral.}
+Float and String are one seam seen from two sides: an equality that exists and lies,
+and an equality that does not exist and is believed. What the type system admits,
+what the logic reasons about, and what the machine implements are three different
+sets, and \texttt{==} is the operator where they come apart. That the trouble is the
+operator and not the type is the point of keeping a control alongside --- a string
+guarded through \texttt{string\_length} discharges a division just as an integer
+would, and runs, because that path crosses no seam. The boundary is documented,
+pinned by fixtures, and left standing: a property of the language, shared with the
+frozen oracle of Part~\ref{part:selfhost}, not a bug in the checker. A seam you can
+name and point at is the same thing Chapter~\ref{ch:measures} closed its ledger on
+--- a promise about where the promises stop.

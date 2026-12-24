@@ -1,0 +1,221 @@
+%% An In-Between Language
+\chapter{An In-Between Language}
+\label{ch:ir}
+
+The compiler of Part~\ref{part:selfhost} walks a tree and prints C. That works, and it is slow ---
+not the compiler, but the code it produces. To make the output faster you must
+first be able to \emph{look} at it, and a tree is a bad thing to look at. So the
+compiler grows a middle: a small, flat, boring language, in between the tree and
+the C, designed for nothing except being easy to analyse.
+
+That middle has a name that sounds grander than the thing itself. An
+\emph{intermediate representation}\index{intermediate representation}\index{IR|see{intermediate representation}} --- an IR --- is a form the program passes
+through on the way from source to output, belonging to neither end. It is not
+what the programmer wrote and not what the machine runs; it is a deliberately
+plain restatement of the program, chosen so that a machine can reason about it.
+And the act of translating the tree down into it has a name too:
+\emph{lowering}, because each step gives up some of the structure a human needs
+and gains some of the explicitness a compiler needs.\index{lowering} This chapter builds that
+in-between language and says why it earns its keep. The passes that exploit it
+come in Chapter~\ref{ch:passes}; the translation into it, in full, in
+Chapter~\ref{ch:lowering}. Here we only need the language, and the reason for it.
+
+
+\section{Why a tree resists optimization}
+
+Start with a program so small the waste is impossible to miss:
+
+\begin{lstlisting}
+fn f(x : Int) : Int =
+  (x + 1) * (x + 1)
+\end{lstlisting}
+
+A person reads that and sees the redundancy at once: \texttt{x + 1} is computed
+twice, and it is the same both times, so one of the two is wasted work. The fix
+is obvious --- compute it once, multiply it by itself. The question is why the
+compiler of Part~\ref{part:selfhost} cannot see what any reader sees in a
+second.
+
+The answer is in the shape of what it looks at. The parser handed it a tree, and
+the tree of this expression is a multiplication with two children, each of which
+is an addition:
+
+\begin{lstlisting}
+        Mul
+       /   \
+    Add     Add
+   /   \   /   \
+  x     1 x     1
+\end{lstlisting}
+
+There are two \texttt{Add} nodes. They are built the same way and they hold the
+same things, but they are two different nodes at two different places in the
+tree, and nothing in the tree records that they compute the same value. The tree
+is a record of \emph{structure} --- what contains what --- and structure is
+the wrong thing to be asking about. ``Are these two subtrees equal?'' is a question you
+have to \emph{ask} of a tree, walking both and comparing them node by node; it is
+not something the tree tells you. And the emitter, walking the tree to print C,
+never asks. It arrives at the left \texttt{Add}, emits code for it, arrives at
+the right \texttt{Add}, and --- having no memory that it has seen this shape
+before --- emits code for it again. Two additions, one of them pointless, because
+the form it is reading makes the pointlessness invisible.
+
+This is not a defect in that emitter; it is a limit of the form. A tree is the
+right thing for a parser to produce and a type checker to check, because those
+jobs are about structure and the tree \emph{is} the structure. But an optimizer's
+questions are different --- \emph{is this value ever used? was it already
+computed? does this name still hold what it held a moment ago?} --- and a tree
+answers none of them without a search. To make those questions cheap, the
+compiler needs a different form, one where a value computed once has one name,
+and asking whether two computations are the same is asking whether two lines
+match.
+
+
+\section{Three-address code}
+
+The form it uses is called \emph{three-address code}\index{three-address code}\index{TAC|see{three-address code}}, TAC for short, and the name
+is a literal description: every instruction does one thing to at most three names.
+There are no nested expressions. \texttt{(x + 1) * (x + 1)} is not one
+instruction with a subexpression inside a subexpression; it is a short list of
+instructions, each so simple it could not be broken down further, each naming its
+result so a later instruction can refer to it.
+
+Here is the same function, lowered. On the left the source; on the right what the
+compiler produces:
+
+\begin{lstlisting}
+  fn f(x : Int) : Int =        fn f(x):
+    (x + 1) * (x + 1)              t0 = x + 1
+                                   t1 = x + 1
+                                   t2 = t0 * t1
+                                   return t2
+\end{lstlisting}
+
+Every line on the right is an instruction. \texttt{t0}, \texttt{t1}, \texttt{t2}
+are \emph{temporaries}\index{temporary} --- freshly invented names, one for each intermediate
+value, that exist only inside this function. The nesting is gone: where the tree
+had a multiplication wrapped around two additions, the flat code has three
+separate steps in the order they run, and the last of them, \texttt{t0 * t1},
+refers to the earlier two by name instead of containing them.
+
+And now look at what became visible. The redundancy that hid inside the tree is
+sitting on the surface: \texttt{t0 = x + 1} and \texttt{t1 = x + 1} are two lines
+with identical right-hand sides. A pass that wants to remove repeated work no
+longer has to walk subtrees and compare them; it slides down the list keeping a
+note of what it has already computed, reaches \texttt{t1 = x + 1}, finds
+\texttt{x + 1} in its note, and rewrites every later use of \texttt{t1} to say
+\texttt{t0} instead. That pass is Chapter~\ref{ch:passes}'s business, not this
+chapter's --- but the reason it is easy to write is entirely this chapter's
+point. Flattening the tree did not find the redundancy. It made the redundancy
+\emph{a thing you can see}, and everything Part~\ref{part:optimize} does is
+downstream of that.
+
+The trade has a cost, and it is worth naming so the enthusiasm does not run
+away with the argument. TAC
+is longer than the tree, and far less pleasant to read --- four lines where the
+source had one, and a scatter of invented names that mean nothing to a human. You
+would never write a program this way, and the book is not suggesting the language
+should look like this. TAC is not for people. Its ugliness is the same ugliness
+as a disassembled watch: not how you wear it, but how you see what every piece is
+doing.
+
+
+\section{Names, temporaries, and blocks}
+
+Straight-line arithmetic is the easy half. A real program branches, and TAC has
+to express a branch without nesting, because nesting is the thing it gave up. It
+does this the way a processor does: with \emph{labels}\index{label} and \emph{jumps}\index{jump}. A label
+is a name for a position in the code; a jump is an instruction that says
+``continue from that position instead of the next line.'' An \texttt{if} in the
+source becomes a test followed by a conditional jump --- go here if the test held,
+there if it did not.
+
+Take absolute value:
+
+\begin{lstlisting}
+  fn abs(n : Int) : Int =  fn abs(n):
+    if n < 0 then 0 - n      t0 = n < 0
+    else n                   if t0 jump .then1 else .else2
+                           .then1:
+                             t5 = 0 - n
+                             r4 = t5
+                             jump .end3
+                           .else2:
+                             r4 = n
+                             jump .end3
+                           .end3:
+                             return r4
+\end{lstlisting}
+
+The \texttt{if} expression has become five plain instructions and three labels.
+The test \texttt{n < 0} is computed into \texttt{t0}; the conditional jump sends
+control to \texttt{.then1} or \texttt{.else2}; each branch computes its answer
+into the \emph{same} temporary, \texttt{r4}, and jumps to \texttt{.end3}, where
+the function returns whatever \texttt{r4} now holds. Both arms of a Lark
+\texttt{if} produce a value, and both must leave that value in the same place, so
+that the code after the branch --- which does not know which way the branch went
+--- can find it. That shared destination is how an expression-shaped
+\texttt{if}, which \emph{is} a value, survives being flattened into control flow,
+which is not.
+
+The stretches between labels have a name of their own: a \emph{basic block}\index{basic block} is a
+run of instructions with no label in the middle and no jump until the end --- code
+that, once entered, runs straight through to its last line without control ever
+leaving or arriving partway. \texttt{.then1} above is a basic block; so is
+\texttt{.else2}. Blocks matter because they are the unit of certainty: within one
+block the compiler knows the instructions run in order, every time, with nothing
+jumping into the middle, and that certainty is what several of
+Chapter~\ref{ch:passes}'s analyses stand on. This chapter only needs the reader
+to have met the word.
+
+That is all the vocabulary Part~\ref{part:optimize} runs on. A handful of value
+kinds --- temporaries like \texttt{t0}, and constants like the literal
+\texttt{1}, an instruction's other possible operand. A dozen or so instruction
+kinds: assign a value to a temporary, apply a binary or unary operator, call a
+function, allocate a record on the heap and read its fields, read a
+constructor's tag, build a closure, return, label, jump, jump-if. Add labels and
+blocks to bind them into control flow, and there is nothing else. The language is
+deliberately small; a form you invented to be easy to analyse should not have
+many parts, or analysing it stops being easy.
+
+
+\section{The IR is a language too}
+
+It would be fair to ask, after all this, whether TAC is really a language or just
+a way of drawing the compiler's scratch work. The answer this book gives is that
+it is a language, and it treats it as one --- with the same discipline every other
+stage of the compiler is held to.
+
+A language has a syntax, which means it can be printed, and every TAC listing in
+this chapter is real output from a printer that exists. That printer is not a
+convenience for the book; it is load-bearing. The entire method of
+Part~\ref{part:selfhost} was to write each stage twice --- once in Python as the
+reference, once in Lark --- and demand that the two agree byte for byte. The IR
+gets the same treatment. The lowerer that turns the typed tree into TAC exists in
+both languages, and the test feeds both the same program and compares the TAC
+they print, character for character. If the printer did not render TAC as
+definite text, there would be nothing to compare, and ``the Lark lowerer agrees
+with the Python one'' would be a claim with no way to check it. Across the corpus
+the two agree on every program that runs --- thirty-five of them, with none in
+disagreement, the remainder being imports and programs written to be rejected,
+which lower to nothing. You can run that comparison yourself with \texttt{make
+lowertest}.
+
+Treating the IR as a language turned up the kind of small telling snag that only
+appears when you actually build the thing. The Lark port assembles the entire
+compiler by concatenating its stages into one program, and the IR names one of
+its value kinds \texttt{Val} --- the natural word for ``a temporary or a
+constant.'' But the parser, earlier in the same concatenated program, had already
+claimed \texttt{Val} for the literals it reads out of source. Two stages, one
+name, one collision, and the only cure available in a language without namespaces
+is to rename: the IR's version became \texttt{Operand}, and the port moved on.
+It is a trivial fact, and it is just the sort of fact you meet when an
+intermediate representation stops being a diagram and becomes a program among
+other programs, subject to the same rules --- a language too, with all the
+mundane obligations of one.
+
+With the middle language built, the two ends can be connected to it. The next
+chapter lowers the typed tree into this form --- the translation only sketched
+here, done in full, with the interesting cases (pattern matching, closures,
+dispatch) given the room they need. Then Chapter~\ref{ch:passes} does to this
+flat code what no one could do to the tree: reads it, and makes it faster.

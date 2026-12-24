@@ -1,0 +1,90 @@
+%% Interlude: What the Port Taught Us About the Language
+\chapter*{Interlude: What the Port Taught Us About the Language}
+\addcontentsline{toc}{chapter}{Interlude: What the Port Taught Us About the Language}
+\markboth{Interlude: What the Port Taught Us About the Language}{}
+
+A compiler is the most demanding program you can write in your own language,
+because it is the one program guaranteed to use every feature. Writing Lark in
+Lark was, incidentally, the most thorough language review we could have run --- and
+it returned a list of complaints. This interlude collects them.
+
+None of what follows is a bug. Each entry is a place where a decision made early,
+for good reasons, turned out to have a consequence nobody had priced --- the sort
+of thing that stays invisible until a large, unforgiving program leans on it. The
+compiler was that program. Here is what it found.
+
+\paragraph{The one token you cannot branch on.}
+Lark threads a single \texttt{io} value through a program to stand for the outside
+world, and the affine discipline of Chapter~\ref{ch:types} insists it be used at
+most once so that no two parts of the program can each believe they hold the live
+connection to the terminal. Checking ``at most once'' means counting uses, and the
+checker counts them across a \texttt{match} by \emph{adding up} the arms. That is
+where the trouble is. Only one arm of a \texttt{match} ever runs, so a value used
+once in each of three arms is, at runtime, used only once --- but the checker,
+summing, sees three uses and refuses. The casualty is \texttt{io} itself: you
+would like to read the world in one branch and write it in another, each branch
+spending the token once, and the language will not let you, because on paper the
+sum is two. The workaround is to thread \texttt{io} \emph{around} the branch
+rather than through it. The fix is a small change of arithmetic: over the arms of
+a \texttt{match}, the checker should take the maximum, not the sum --- arms are
+alternatives, not a sequence, and counting them as though they all happen is the
+one place the affine rule is stricter than the truth.
+
+\paragraph{String equality by hand.}
+Comparing two strings for equality is a primitive you stop noticing you rely on
+until it is missing. In one of the two runtimes it was, and so the self-hosted
+compiler could not simply ask whether two strings were equal --- it had to take
+them apart and compare them piece by piece where it wanted a single \texttt{==}.
+This is the least interesting complaint on the list, because it is not about the
+language at all: it is a library function that had not been written. The fix is to
+write it. It earns its place here only as a reminder that ``the language'' a real
+program meets is the language \emph{plus} its runtime, and a gap in the second is
+indistinguishable, from where the programmer sits, from a gap in the first.
+
+\paragraph{A function that cannot recurse at two types.}
+The type inference of Chapter~\ref{ch:types} gives Lark polymorphism: write a
+function once and use it at many types. But there is a fence around it. A function
+becomes polymorphic only once its definition is finished; \emph{inside} its own
+body, while it is still being defined, it has one fixed type. So a function cannot
+call itself at two different types within its own definition. A helper that would
+like to recurse on its own result --- passing, say, a list of pairs where it
+received a list of elements --- cannot, because that would demand it be two types
+at once before it is allowed to be any. This is a known and deliberate line in the
+Hindley--Milner world: general polymorphic recursion cannot be inferred (the
+problem is undecidable), so languages that allow it ask you to write the type down
+by hand. That is the change --- let an explicit type annotation unlock the
+recursion that inference alone must refuse.
+
+\paragraph{No empty hands, and a word you cannot have.}
+Two small grammar facts, banked together. The first: \texttt{fn} is a reserved
+word, so nothing in your program may be named \texttt{fn} --- harmless once known,
+briefly baffling when a parse fails on a name that looks perfectly ordinary. The
+second: every function must take at least one argument. There is no way to write a
+function of no arguments, so a computation you want to hold and run later has to be
+handed a throwaway argument it will ignore, purely to give it a shape the grammar
+accepts. Both are consequences of keeping the grammar small, and both would be
+undone the same way --- reserve fewer words, and admit an empty parameter list as
+the plain spelling of ``a computation waiting to be asked.''
+
+\paragraph{The missing operator.}
+There is no remainder operator. Where another language writes \texttt{a \% b} to
+ask what is left after dividing, Lark makes you say it the long way, in terms of
+the division and multiplication it does have: subtract from \texttt{a} the largest
+multiple of \texttt{b} that fits. It is a one-line omission with a one-line fix,
+and it is on the list for the same reason the others are --- not because it was
+hard, but because writing a whole compiler is what made its absence impossible to
+keep overlooking.
+
+\medskip
+Read together, the complaints have a shape. Not one of them is a flaw in an idea;
+every one is a place where an idea was carried out a little too plainly --- the
+affine rule that counts too faithfully, the inference that draws its fence just
+where the theory says it must, the grammar kept one notch smaller than
+convenience would like. A specification review would have caught none of them,
+because a specification is read by someone looking for what the language
+\emph{intends}. The compiler was not looking for intentions. It was trying to get
+its work done, and it pressed on every corner with its whole weight until the
+corners that did not quite hold gave a little. That is the review only a real
+program can run, and building the language in itself is how the book arranged to
+run it.
+

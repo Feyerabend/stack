@@ -1,0 +1,148 @@
+%% What ``Correct'' Could Mean
+\chapter{What ``Correct'' Could Mean}
+\label{ch:correctness}
+
+The compiler passes its tests. Every one of them. And that tells you almost
+nothing, because the tests were written by the same person who wrote the bugs.
+This part of the book is about the other kind of assurance --- the kind that
+does not depend on having thought of the right input --- and about how much of it
+is actually within reach.
+
+The job of this chapter is to lower expectations to the right level and no lower:
+to lay out, before any proof is shown, what a proof can buy and what it cannot,
+what testing already bought and where its coin stops spending, and which of the
+grand-sounding guarantees a language might offer this one actually holds. The
+chapters after it deliver; this one draws the map, so that when a later chapter
+says \emph{proved}, the word arrives already sized.
+
+
+\section{Tests, and their ceiling}
+
+Parts~\ref{part:selfhost} and~\ref{part:optimize} leaned on one technique above
+all others, and it was a good one:
+\emph{differential testing}\index{differential testing}. Run the new thing and a trusted reference on the
+same input; compare their answers; a difference is a bug. It is how the
+self-hosted compiler was trusted --- three stages emitting byte-identical C ---
+and how the type checker was trusted against its Python original, program by
+program. Differential testing is cheap, it is ruthless, and it caught nearly
+everything this book caught.
+
+But state what it actually establishes, because the true statement is narrower
+than the feeling of a green suite. A passing differential test says: \emph{on the
+inputs we tried, the new implementation could not be told apart from the
+reference}. Not that it is correct --- the reference could be wrong, and then both
+agree and both are wrong together. Not that it agrees everywhere --- only on the
+inputs someone thought to supply. The ceiling of testing is the imagination of
+the person choosing the inputs, and above that ceiling lies the region
+where the interesting bugs live, because a bug you imagined, you would have tested
+for.
+
+A specimen, found late and almost too neat. The refinement work of the coming
+chapters runs on a fork with two evaluators: the reference interpreter, and a
+second runtime compiled to C. For the fork's whole life the two produced
+identical answers on every test --- genuinely identical, not approximately. Then
+the reference interpreter gained two small built-in operations, and the compiled
+runtime, which sat in no test target, silently did not gain them. Two evaluators,
+in lockstep for the length of the project, now disagreed on those two
+operations --- and every suite stayed green from the day of the change onward,
+because no test ever drove those operations down the compiled path. The
+disagreement was found because a person went looking, not because a harness
+failed; it was fixed, and the compiled path checked against the interpreter to
+confirm the two now matched. The lesson is worth keeping past this one bug: a
+correctness claim covers the paths a harness drives, and a runtime no target
+exercises is not covered by the claim --- it is hiding behind it. Green does not
+mean correct. It means nothing has yet contradicted you where you happened to
+look.
+
+
+\section{Three things one might prove}
+
+``Prove the compiler correct'' is a sentence that hides at least three different
+projects of wildly different cost, and confusing them is how a modest result gets
+oversold and an expensive one gets waved at. Separate them.
+
+The first is that \emph{the type system is sound}\index{type soundness}: every program the type checker
+accepts will run without hitting a certain class of failure --- it will not, part
+way through, find itself trying to add a number to a function or branch on a
+value that is not a boolean. This is a claim about the \emph{language}, proved
+once, covering every program anyone will ever write in it. It is the cheapest of
+the three, and Lark has it.
+
+The second is that \emph{the compiler preserves meaning}: the program the machine
+runs computes what the source said, so that nothing is lost or altered in the
+translation from Lark to C to instructions. This is a \emph{verified compiler}\index{verified compiler},
+and it is a different order of undertaking --- famously, one of the largest proof
+efforts ever mounted for a mainstream language spent years on just this claim
+for a C compiler. Lark does not have it. The C backend is trusted, as
+Chapter~\ref{ch:fixpoint} was careful to say.
+
+The third is that \emph{a particular program meets its specification}\index{specification}: not that
+the language is safe or the compiler faithful, but that \emph{this} sort function
+sorts, \emph{this} parser accepts the right grammar. This is per-program, it needs
+a specification to check against, and its cost scales with how much you want to
+promise. The refinement checker of Chapter~\ref{ch:refinement} reaches the low,
+common end of it --- an index in range, a divisor non-zero --- without a
+handwritten proof; the dependent types of Chapter~\ref{ch:checker} reach the high
+end at the cost of proving everything by hand.
+
+There is a fourth claim the project backed into, and it deserves a row because it
+is the one Part~\ref{part:prove} is really about: \emph{the verifier itself is sound}. A tool
+that proves your program has no out-of-bounds access is only worth as much as the
+tool's own correctness --- and that single claim splits, on inspection, into three
+mountains of very different height. Prove the \emph{calculus} the checker
+implements is sound; prove the \emph{decision procedure}\index{decision procedure} it uses to settle each
+obligation is sound; prove the \emph{code} that runs them both is a faithful
+implementation of either. Only the first is chapter-sized. Chapter~\ref{ch:measures}
+returns to this split and says how far up each mountain the project actually
+climbed.
+
+
+\section{What we have}
+
+Of those, Lark holds the first outright, and holds it in the strong form: for
+\emph{every} program the type checker accepts, evaluation does not get stuck on a
+type error --- not for the programs in the suite, but for all of them, the unwritten
+ones included. This is not a claim resting on tests. It is a theorem, stated in a
+proof checker and verified by it, and Chapters~\ref{ch:checker}
+and~\ref{ch:metatheory} are the machine that checks it and the proof it checks.
+
+It is worth pausing on how much and how little that is. How much: a whole category
+of failure --- the category that dominates crashes in untyped languages --- is
+ruled out for the entire language at once, permanently, by an argument a machine
+has checked line by line. How little: it says nothing about whether any program
+does what its author wanted. A program that sorts backwards, divides by a zero it
+was handed, or loops forever is not stuck in this sense; it is behaving, in a way
+its author did not intend. Type soundness is a floor, not a ceiling. It guarantees
+the program keeps making well-typed moves; it is silent on whether those moves add
+up to the right thing. The rest of Part~\ref{part:prove} is about buying pieces of that
+silence back.
+
+
+\section{What we do not}
+
+Draw the far boundary just as plainly. Lark has no verified compiler: the path
+from well-typed Lark to running machine code passes through a C compiler and a
+runtime this book trusts and does not prove, and a proof about the language does
+not reach down to certify the metal. That boundary was named when the fixpoint was
+closed and it has not moved.
+
+What \emph{has} moved is the boundary around specifications, and this section is
+the place to record the shift plainly. An earlier plan for this book would have
+said, here, that Lark proves nothing about what individual programs compute ---
+that specifications were out of reach. That is no longer true. The refinement
+checker of Chapters~\ref{ch:refinement} through~\ref{ch:measures} exists, runs,
+and checks real specifications on a suite of programs with both its verdicts
+exercised --- the ones it should accept and the ones it should reject. The
+reachable claim was reached.
+
+But reaching it moved the boundary rather than dissolving it, and the new
+boundary is the true subject of the chapters ahead: the verifier is not itself
+verified. The tool that proves your program keeps its promises is trusted code,
+tested to the edge of what testing reaches --- Chapter~\ref{ch:adversary} is the
+account of how hard it was tortured --- but not, as a whole, proved. Every
+guarantee in Part~\ref{part:prove} is only as strong as that trusted tool, which is why the
+part does not end with a victory lap. It ends by walking up to the newest
+boundary, naming what sits on each side of it, and being clear about which side a
+given promise is standing on. A proof does not remove the last thing you must
+trust. It moves the trust somewhere smaller, and asks you to look hard at where it
+went.
