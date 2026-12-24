@@ -7,8 +7,8 @@ One operator lives in three worlds, and the three do not agree.\index{equality s
 system, \texttt{==} is polymorphic: any two values of the same type may be
 compared. To the refinement logic, it is reflexive: \texttt{x == x} is valid,
 because congruence closure \emph{is} the axioms of equality and nothing else. To
-the machine, it is partial: implemented for integers and floats, an error for a
-string, a constructor, a tuple, a function. Every seam in this part of the book
+the machine, it is partial: there are values it cannot compare, and a function will
+always be one of them. Every seam in this part of the book
 is a disagreement between two of those worlds, and this interlude walks the
 pair of seams that taught us the most.
 
@@ -47,9 +47,9 @@ sound, each pinned by its own fixture.
 \paragraph{String and function: an equality that does not exist and is believed.}
 The second seam is the quiet one, and it is the first at opposite polarity. The logic
 grants \texttt{s == s} for a string, because it must; withholding reflexivity from a
-value would make congruence closure unsound. But the machine implements \texttt{==}
-for integers and floats and nothing else, and on a string it raises \texttt{cannot
-apply '=='} before either branch of a comparison is taken. So a program can be proved
+value would make congruence closure unsound. But the machine, when this seam was
+found, implemented \texttt{==} for integers and floats and nothing else, and on a string it raised \texttt{cannot
+apply '=='} before either branch of a comparison is taken. So a program could be proved
 and still refuse to run:
 
 \begin{lstlisting}[style=prog]
@@ -65,7 +65,7 @@ ok: 2 obligation(s) proved
 \noindent The checker proves the division in the else branch, and it is right to,
 on its own terms: \texttt{s == s} is valid, its negation unsatisfiable, the else
 branch dead code, and dead code proves anything put to it, division by \texttt{d}
-included. The machine never reaches that division --- it raises on the operator
+included. The machine never reached that division --- it raised on the operator
 first. So there is no division by zero: the narrow promise a proof makes here, that
 a proved program will not divide by zero or step outside an array, is kept, because
 the crash preempts the branch. But the proof leaned on an equality the machine does
@@ -78,10 +78,18 @@ There is an obvious way to close the string half: route the runtime \texttt{==}
 through the value-equality helper the machine already uses to match structures, and
 \texttt{s == s} becomes \texttt{true} and the program runs. Tried against the nets
 first, in the discipline Chapter~\ref{ch:adversary} insists on, it produced a false
-proof on the bench --- the tenth, the one that never shipped. The helper returns
+proof on the bench --- the tenth, the one that never shipped. The helper returned
 \texttt{false} for a function, so a branch the checker had proved dead came alive and
-divided by zero. A sound closing is a rung of its own; it was priced, written down,
+divided by zero. A sound closing was a rung of its own; it was priced, written down,
 and parked. A documented seam is a smaller debt than an undocumented false proof.
+
+The rung has since been climbed, and the difference from the vetoed repair is one word
+wide. The interpreter in \lstinline!prove/oracle/! now compares data all the way down,
+strings included, and the program above runs and prints 0. But where the comparison meets a
+function it \emph{stops}, with an error, instead of answering \texttt{false}. A machine
+that says ``I cannot'' leaves the proof standing; a machine that says ``no'' would have
+broken it. For strings the seam is closed. For functions it stays, because there is
+nothing on the other side to join it to.
 
 \paragraph{The moral.}
 Float and String are one seam seen from two sides: an equality that exists and lies,
@@ -90,8 +98,8 @@ what the logic reasons about, and what the machine implements are three differen
 sets, and \texttt{==} is the operator where they come apart. That the trouble is the
 operator and not the type is the point of keeping a control alongside --- a string
 guarded through \texttt{string\_length} discharges a division just as an integer
-would, and runs, because that path crosses no seam. The boundary is documented,
-pinned by fixtures, and left standing: a property of the language, shared with the
-frozen oracle of Part~\ref{part:selfhost}, not a bug in the checker. A seam you can
+would, and runs, because that path crosses no seam. What is left of the boundary
+is documented and pinned by fixtures: a property of the language, not a bug in the
+checker. A seam you can
 name and point at is the same thing Chapter~\ref{ch:measures} closed its ledger on
 --- a promise about where the promises stop.

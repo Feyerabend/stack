@@ -276,6 +276,15 @@ a planted regression. Neither is a hole in the checker; both are places the
 adversary is weaker than the thing it guards, and saying so is the discipline.
 
 \medskip
+Nor were the nine the end of it. A checker that is still being taught new things can
+still learn to say something false, and it did: a contract lost when a function was given
+too few arguments, a promise about \texttt{f(x)} believed of \texttt{-f(x)}, a local
+function whose two calls were taken for one. The last of these slipped past everything in
+this chapter for a reason the chapter had already printed. The generator could write a
+lambda, and could call it, and had never once called the same lambda twice. How that one was
+found is told in the interlude on page~\pageref{il:whochecks}.
+
+\medskip
 The last false proof of the chapter is the one that never shipped, and it is here
 because a verification method earns its keep by what it is allowed to forbid. When
 the equality seam\index{equality seam} --- the gap discussed in this part's interlude --- was measured,
@@ -286,6 +295,7 @@ checker had proved dead, sitting behind a test of one function against itself, w
 have gone live under the fix: \texttt{g == g} reads \texttt{false} for a function
 \texttt{g}, the else branch runs, and it divides by zero --- on the bench, produced by
 the repair, before anyone shipped it. The fix was declined and the seam kept as a
-documented boundary. A verification method is working when it is permitted to veto
+documented boundary, until there was a repair that stops at a function instead of
+answering for it. A verification method is working when it is permitted to veto
 the fix to its own findings; the nets that guard the checker had grown teeth enough
 to bite the hand that was trying to help.

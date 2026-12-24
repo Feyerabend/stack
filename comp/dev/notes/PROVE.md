@@ -232,7 +232,7 @@ pure/affine substrate, exactly like the lexer/parser/typechecker.
    Validated against brute force on 4000 random systems, plus two purpose-built
    grey-region systems that only splintering can settle, kept as permanent rows in
    the self-check so the completeness path is never dead code.
-4. OK **Validation:** [`prove/`](./prove/) - 5 safe/unsafe pairs (bounds,
+4. OK **Validation:** [`prove/`](../prove/) - 5 safe/unsafe pairs (bounds,
    div-by-zero, non-negativity, slice totality, a user-defined `size`), 3 files
    carrying the affine finding, and an erasure file that is *checked and then run*.
    Expected verdict pinned per file in `08/tests/prove_difftest.py`, as a count:

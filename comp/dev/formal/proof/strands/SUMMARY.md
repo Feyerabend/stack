@@ -8,7 +8,7 @@ hit a wall: __DESCEND__ — flipping the relation to the ∀/safety form — nee
 *positive `Step` inversion inside `indrec Expr`*, and lcore cannot refine the `Ctx`
 index to `empty` under the eliminator. That form is also *vacuous*: Lark is strongly
 normalizing (STLC, no recursion), so the ∃-form already IS the stronger statement.
-DESCEND was closed as a named boundary, not climbed (`../../../LOG.md` ▶▶
+DESCEND was closed as a named boundary, not climbed (`../../../notes/LOG.md` ▶▶
 `V3-DESCEND-WALL`).
 
 These three strands are the *other* ways up. Each re-proves or extends the guarantee

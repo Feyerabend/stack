@@ -6,8 +6,8 @@ oracle [`../07/src`](../07/src), and each is held against that twin by a
 differential test: same input, same output, or the port is wrong. This is the
 working source for two of the book's three strands — the reader's
 [`repo/self`](../../repo/self) and [`repo/optimize`](../../repo/optimize) trees are
-generated from it. See [`../../SELFHOST.md`](../../SELFHOST.md) and
-[`../../OPTIMIZE.md`](../../OPTIMIZE.md).
+generated from it. See [`../notes/SELFHOST.md`](../notes/SELFHOST.md) and
+[`../notes/OPTIMIZE.md`](../notes/OPTIMIZE.md).
 
 ### The one rule
 

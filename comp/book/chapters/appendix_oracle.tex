@@ -9,10 +9,9 @@ other.
 
 The reference moved. This appendix is the ledger, and it exists because for most
 of the project it did not --- we would have told you, in good faith, that the
-oracle had been thawed three times, and we would have been wrong. The number is
-kept in the repository now, and it is regenerated from the version history rather
-than from anyone's memory, because a ledger you maintain by remembering is a
-ledger about your memory.
+oracle had been thawed three times, and we would have been wrong. What
+follows was read out of the version history rather than out of anyone's memory,
+because a ledger you maintain by remembering is a ledger about your memory.
 
 Since the port began, the Python oracle has taken roughly three and a half
 thousand added lines across thirteen files. Most of that is harmless. The point of
@@ -68,7 +67,7 @@ that it was.
 
 \section*{Corrections: the oracle was wrong}
 
-Two, and they are the ones that matter, because each of them re-opened --- in
+Three, and they are the ones that matter, because each of them re-opened --- in
 principle --- every fixpoint and every pinned count in this book, and each had to
 be gated on all of them coming back unchanged.
 
@@ -84,7 +83,16 @@ The symptom was not a rejection but a non-terminating type check. It was worked
 around three times, in three different modules, before anybody understood what it
 was.
 
-A third entry belongs here for honesty's sake, though it is a test and not the
+The third concerns a program nobody would write on purpose: a function whose parameter
+has the function's own name. The parameter should hide the function. The machine of
+Chapter~\ref{ch:evaluator} bound the two in the wrong order, so the function hid the
+parameter, and \texttt{fn f(f : Int) : Int = f}, given 7, answered with a closure. No
+test had such a program in it, and the port agreed with the reference, since it had
+copied the mistake faithfully. It was found when the machine was written down once more
+as a mathematical object and proved to follow the language's rules: with the bindings in
+that order, the proof does not go through.
+
+A fourth entry belongs here for honesty's sake, though it is a test and not the
 compiler. The expected output of the one test that covers the eight primitives
 above is embedded in the test file as a comment. Somebody extended the test and did
 not grow the comment, so the suite reported one failure for weeks, the failure was
@@ -92,6 +100,22 @@ never real, and everyone learned to scroll past it. An expectation that has stop
 covering the program has stopped being a claim about it --- which is the same
 disease as a stale baseline, one level further down, and it is worth knowing that
 it can happen to you at every level at once.
+
+\section*{Faults we know of and left alone}
+
+The reference has other faults that we know of and have not corrected. It lets a
+top-level \texttt{let} use something defined further down. It accepts \texttt{<} and
+\texttt{-} at types that have no such operation, and a trait's method at a type that has
+no \texttt{impl} for it. It never compares an \texttt{impl} with what its \texttt{trait}
+promises. The compiled code and the interpreter can also part ways, over a division by zero
+or a call with too few arguments.
+
+All of these are corrected in the compiler that Part~\ref{part:prove}'s checker rides on,
+because there they could be turned into false proofs. In the trees of Parts~\ref{part:selfhost}
+and~\ref{part:optimize} they stand. The port was measured against the reference faults
+and all, and it reproduces them; correcting one side would break the comparison, and
+correcting both would move every fixpoint in this book in order to change no claim made in
+it.
 
 \section*{Why this matters more than it looks}
 

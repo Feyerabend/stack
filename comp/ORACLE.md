@@ -4,8 +4,10 @@
 __Pristine oracle: `a12ad34a`__ - the commit immediately before self-hosting began
 (parent of `1c42f3f`, the first commit that added `self/`).
 
-Regenerate the ledger below with `tools/oracle_drift.sh` (or `-v` for the full
-diff). It reads git, not this file. If the two disagree, git is right.
+The ledger below was read out of the version history of the repository where the
+port was written, and the two commits named here belong to that history. For what
+has changed since the code came here, ask git: `git log -p -- dev/07/src`. If git
+and this file disagree, git is right.
 
 
 
@@ -150,6 +152,44 @@ fix is three lines of comment; the suite is now __81 passed, 0 failed__.
 Same disease as a stale pin, one level down: *an expectation that stops covering
 the program stops being a claim about it.*
 
+#### C5 - A parameter with the same name as its function (`cek.py`, `cek.c`)
+
+In `fn f(f : Int) : Int = f` the parameter hides the function, so `f(7)` is 7. The
+machines bound the function's own name *after* the parameter, which hid the
+parameter instead, and the answer was a closure. The parameter is now bound last.
+
+No test had such a program. The fault turned up when the CEK machine was modelled
+in Lean and proved to follow the language's reduction rules: with the two bindings
+in the wrong order, the model does not type-check.
+
+
+
+### Known faults left in `07`, corrected in `08`
+
+`07` is the reference for Parts I and II, and the port in `self/` was measured
+against it, faults included. The faults below are corrected in the fork `08` only.
+`repo/self` and `repo/optimize` keep the old behaviour, on purpose: correcting
+them there would mean correcting the port too, and moving every fixpoint.
+
+The numbers are the fixtures in `dev/prove/` that pin the corrected behaviour. Some of them are
+written with refinement types, which `07` cannot read; the fault is there all the same.
+
+| Fault in `07` | Fixtures |
+|---|---|
+| A top-level `let` may need something that is defined further down | 51 |
+| `<`, `+` and the like are accepted at types that have no such operation | 52, 53 |
+| A trait method may be called at a type that has no `impl` for it | 48, 56, 57 |
+| `show(x)` is accepted at any type, even one that nothing can show | 58 |
+| An `impl` is not compared with what its `trait` promises | 42, 49, 55, 60, 61 |
+| Two traits, or a trait and a function, may use the same method name | 43, 44 |
+| A pattern or a type may use a constructor, a field or a type variable that is not declared | 77, 78, 82 |
+| `==` and `<` stop the interpreter on strings and data | 33, 50 |
+
+The compiled path has faults of its own: division by zero, a name used twice, and a
+call with fewer or more arguments than the function has could give another answer
+than the interpreter does. `dev/08/tests/compiled.py` runs every program on each
+machine and compares the answers.
+
 
 
 ### The workarounds we did __not__ remove
@@ -168,7 +208,7 @@ deformation, repeated, in code that has no business knowing why.
 
 ## What this file is a precondition for
 
-`SELFHOST.md`, `OPTIMIZE.md`, and eventually `PROVE.md` all rest on the oracle
+`SELFHOST.md`, `OPTIMIZE.md`, and eventually `PROVE.md` (in `dev/notes/`) all rest on the oracle
 being a fixed point. It isn't one, quite - it is a __tracked__ point, which is the
 best that is actually available and is fine, *so long as the tracking exists*.
 

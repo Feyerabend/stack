@@ -1,6 +1,6 @@
 # `optimize/` — The same meaning, faster
 
-**Book: Part II, chapters 8–12.**
+**Book: Part II, chapters 9–13.**
 
 A compiler that walks the syntax tree and prints C — the one Part I builds — works,
 and the C it prints is bad. This tree is about the part of a compiler that makes the output
@@ -16,7 +16,7 @@ long way round, through a **middle language**:
 ```
 source → tokens → syntax tree → typed tree → TAC → (optimize) → C
                                               ↑                 ↑
-                                        chapter 9           chapter 11
+                                        chapter 10          chapter 12
 ```
 
 **TAC** ("three-address code") is a flat, dull, deliberately unclever language
@@ -51,7 +51,7 @@ nothing changes (eight sweeps, then we stop):
 `devirt` → `inline` → `closure_elim` → `const_fold` → `copy_prop` →
 `algebraic_simplify` → `cse` → `dce` → `licm`
 
-Chapter 10 takes them one at a time. None of them is clever. The result is.
+Chapter 11 takes them one at a time. None of them is clever. The result is.
 
 ### `lark/` — the optimizing compiler, written in Lark
 
@@ -89,13 +89,13 @@ clarification: it makes visible, in the type, exactly what each pass touches.
 
 The second claim is the one worth pausing on. The compiler is now an input to
 itself, and the optimizer's reward for being correct is that it gets to improve
-the thing that will next run it. Chapter 12 is about what that does and does not
+the thing that will next run it. Chapter 13 is about what that does and does not
 mean — in particular, that "the output did not change" is the *only* thing making
 any of it safe.
 
 Getting there needed a real fix, not a flag: the first attempt wanted tens of
 gigabytes, because interning string literals was quadratic in the size of the
-output. Chapter 12 tells that story too, since a compiler that cannot compile
+output. Chapter 13 tells that story too, since a compiler that cannot compile
 itself for want of memory is a compiler with an opinion about how large a program
 may be.
 
@@ -120,4 +120,4 @@ The self-compile found a real miscompilation that every test had missed: the C
 back end compiled a comparison against a string literal as an *integer tag test*.
 The self-hosted parser therefore mistook every keyword for an identifier, recursed
 forever, and crashed. No corpus program was strange enough to expose it; the
-compiler compiling itself was. Chapter 11 tells the story.
+compiler compiling itself was. Chapter 12 tells the story.

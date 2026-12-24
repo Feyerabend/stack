@@ -1,6 +1,6 @@
 # Self-hosting Lark — build & differential test targets.
 # The Python toolchain in ../07/src is the frozen oracle; each self-host module
-# is validated differentially against its Python twin.  See ../SELFHOST.md.
+# is validated differentially against its Python twin.  See ../notes/SELFHOST.md.
 
 CEK := ../07/src/cek.py
 

@@ -47,8 +47,8 @@ claims something about every future run of one program, and no second implementa
 can referee that. So the method turns adversarial. Three harnesses ship:
 
 \begin{itemize}
-  \item \lstinline!prove_difftest.py! sweeps the seventy-five fixtures --- each safe
-    program beside the mutant that should fail --- and checks that the verifier's
+  \item \lstinline!prove_difftest.py! sweeps the one hundred and sixty-seven fixtures --- most
+    of them a safe program beside the mutant that should fail --- and checks that the verifier's
     verdict on every one matches the verdict pinned for it, then demonstrates that a
     proved refinement erases and leaves the runtime untouched.
   \item \lstinline!adversary.py! generates hostile programs on purpose, has the
@@ -73,7 +73,8 @@ check is trusted until it has been seen to fail. After every bug the work fixed,
 bug was re-planted and the harness watched to catch it before the fix was trusted
 again; a green that has never once gone red is a green nobody has tested. Nine false
 proofs were found over the course of Part~\ref{part:prove}, and each became a fixture
-that still fails on demand.
+that still fails on demand. So did the later ones, which a second and different checker
+helped to find (page~\pageref{il:whochecks}).
 
 \section{Reading the numbers}
 

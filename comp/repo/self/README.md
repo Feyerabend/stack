@@ -1,6 +1,6 @@
 # `self/` — A language that builds itself
 
-**Book: Part I, chapters 1–7.**
+**Book: Part I, chapters 2–8.**
 
 The question: can Lark compile Lark? Not "can someone write a Lark compiler" —
 that was the previous book — but can the compiler be written *in the language it
@@ -24,9 +24,9 @@ definition**. Everything in `lark/` is judged against it.
 | `emit_c_ast.py` | syntax tree → C |
 | `cek.c`, `cek.h`, `larkrun.c` | the C runtime the emitted code links against |
 
-This code is **frozen**. An oracle that moves is not an oracle. (We were forced
-to change it three times; every occasion is explained in the book, in chapter 7.
-The third is the most interesting: the oracle was simply *wrong*, and the port
+This code is **frozen**. An oracle that moves is not an oracle. (We have been
+forced to change it, and every occasion is listed in the book, in the appendix
+"What We Changed in the Oracle". Once the oracle was simply *wrong*, and the port
 was right — see "What is a String, exactly?" below.)
 
 ### `lark/` — the same compiler, written in Lark

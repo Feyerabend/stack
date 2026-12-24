@@ -141,13 +141,15 @@ that kernel sits a parser, an elaborator that fills in the arguments a human wou
 rather leave implicit, and a small read-eval-print loop; those make the checker
 usable but are not where the trust lives. The trust lives in the switch.
 
-Two arms are worth flagging because they are deliberately \emph{not} careful:
-the general fixpoint and context weakening are marked in the source as
-\emph{trusted}. They are escape hatches --- a fixpoint that the kernel accepts
-without checking that it terminates, a weakening step taken as given --- added
-because the metatheory of Chapter~\ref{ch:metatheory} needs them and proving them
-from scratch would cost more than the book can spend. A checker you trust is a
-checker whose trusted parts are labelled, and these are labelled. Naming them here
+One arm is worth flagging because it is deliberately \emph{not} careful: context
+weakening is marked in the source as \emph{trusted}. It is an escape hatch --- a
+weakening step taken as given --- added because the metatheory of
+Chapter~\ref{ch:metatheory} needs it and proving it from scratch would cost more than
+the book can spend. Another arm is worth flagging because the kernel refuses to take it.
+The same sources also build a small programming language, and that language has general
+recursion; a proof may not use it, since a definition allowed to call itself for ever can
+be given any type at all, the empty one included. A checker you trust is a
+checker whose trusted parts are labelled, and this one is labelled. Naming it here
 is the same discipline the refinement chapter used when it admitted the checker
 does not read a divisor's value: the worth of the tool is in the honesty of its
 boundary.

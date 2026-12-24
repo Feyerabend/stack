@@ -1,0 +1,280 @@
+%% Interlude: Who Checks the Checker
+\chapter*{Interlude: Who Checks the Checker}
+\addcontentsline{toc}{chapter}{Interlude: Who Checks the Checker}
+\markboth{Interlude: Who Checks the Checker}{}
+\label{il:whochecks}
+
+This part has asked you to believe two programs. One is \texttt{lcore}, the small kernel
+of Chapter~\ref{ch:checker}, which says that Lark's type system keeps its word. The other
+is the refinement checker of Chapter~\ref{ch:refinement}, which says that a particular
+program does. Each was presented with its trust labelled, and in each case the label said
+roughly the same thing: somebody has to be believed, and here is why it is cheap to
+believe this.\index{trusted base}
+
+Then we went back and tried not to believe them. This interlude is what came of it: three
+ways to make the kernel prove something false, one false proof that got past every net
+in Chapter~\ref{ch:adversary}, and what happened when a checker was finally given a proof of
+its own. The three stories are about the same question, and the last one does not
+answer it so much as move it to a better place.
+
+\paragraph{What it would mean for the kernel to be wrong.}
+A type in \texttt{lcore} is a proposition, and a closed term of that type is its proof.
+There is one type, \texttt{Empty}, that is built to have no terms, and it stands for
+falsehood. So there is a single test of whether the kernel is worth anything: can
+anybody write a closed term that it accepts at type \texttt{Empty}? If they can, the kernel
+is not slightly wrong. From a proof of the false you can prove anything, the soundness of
+Lark among the rest, and every certificate it ever issued is worth the paper of a
+certificate that says yes to everybody.\index{consistency}
+
+The kernel is short, and we had read it. We had also written, in the section that reads it
+with you, that reading is what makes it trustworthy. What we had not done was take each
+rule in turn and ask what it would allow a person of bad faith to do. Three rules out of a
+few dozen gave the same answer.
+
+\paragraph{The first hole: recursion.}
+The shortest proof of falsehood is one line long, and it is a program you already know how
+to write.
+
+\begin{lstlisting}[style=prog]
+:let bad_fix = (fix (\x. x) : Empty)
+\end{lstlisting}
+
+\noindent General recursion\index{general recursion} says: give me a way to get an \texttt{A} from an
+\texttt{A}, and I will give you an \texttt{A}. The identity function is a way to get an
+\texttt{Empty} from an \texttt{Empty}. As a program this is a loop that never returns, and
+in an ordinary language nobody minds, because a loop that never returns never hands you a
+wrong answer either. But a proof checker does not run your proof to see whether an answer
+comes out. It looks at the type and nods. In a programming language, a function that
+loops is a nuisance; in a logic, it is a proof of everything.
+
+The rule was there because the same sources build two things, a proof kernel and a small
+programming language, and the language needs recursion. The kernel does not. It now refuses
+the word outright.
+
+\paragraph{The second hole: forgetting, and remembering anyway.}
+The second is more interesting, because the rule looks right. \emph{Truncation}\index{propositional truncation}
+takes a type and forgets everything about its values except whether there is one. The
+truncated booleans still have \texttt{true} and \texttt{false} put into them, but a rule
+called \texttt{squash} says that any two of its values are equal. You may no longer ask
+which one you have. That is the purpose of it.
+
+To use a forgotten value you need a rule for getting out, and the kernel had one: to go
+from truncated \texttt{A} to \texttt{B}, supply a function from \texttt{A} to \texttt{B}.
+Read it quickly and it is the obvious rule. Now choose \texttt{B} to be the booleans, and
+the function to be the identity:
+
+\begin{lstlisting}[style=prog]
+untr = \t. truncrec Bool Bool (\y. y) t
+\end{lstlisting}
+
+\noindent This takes a value whose identity has been forgotten and tells you what it was.
+Put \texttt{true} in and \texttt{true} comes out; put \texttt{false} in and \texttt{false}
+comes out. But \texttt{squash} says that what went in was equal both times, and equal
+things come out equal, so \texttt{true} equals \texttt{false}. From there to \texttt{Empty}
+is one step: build a type that is inhabited at \texttt{true} and empty at \texttt{false},
+and carry a value across.
+
+The rule was missing a condition. You may leave a truncated type only for a place where
+the difference could not matter, which is to say a type where any two values are already
+equal. The kernel now asks for that proof as an extra argument. Nothing about the old rule
+was a slip of the pen. It was a rule with a clause left off, and every example in the
+test suite happened to be one where the clause would have been true.
+
+\paragraph{The third hole: a set of all sets.}
+The last one is older than computers. The kernel lets you declare your own data types, and
+here is a declaration it used to accept:
+
+\begin{lstlisting}[style=prog]
+data V where
+  mkV : Pi(A : Type). (A -> V) -> V
+\end{lstlisting}
+
+\noindent Read it as a way to build sets. A value of \texttt{V} is made from some type
+\texttt{A} of labels and a function giving, for each label, a member. The members are
+themselves in \texttt{V}, so these are sets of sets. The trouble is the size. \texttt{A}
+may be any type, and \texttt{V} is itself a type, so nothing prevents \texttt{A} from being
+built out of \texttt{V}. There is room in \texttt{V} for a set of all the sets there are.
+
+In 1901 Bertrand Russell\index{Russell's paradox} asked what happens to the set of all sets that
+are not members of themselves. If it is a member of itself, it is not; if it is not, it
+is. The paradox can be typed into the kernel in seven definitions, none longer than a few
+lines, and the last of them hands you an \texttt{Empty}. The remedy is Russell's too, in the
+form type theory gave it: types come in sizes, and a constructor may not take an
+argument too large for the type it builds. The kernel already had the sizes. It simply did
+not check them on declarations made by the user. Now it does:
+
+\begin{lstlisting}[style=vfail]
+type error: data 'V': constructor 'mkV':
+argument 'A' is too large: its type must live in Type, the universe of 'V'
+\end{lstlisting}
+
+\paragraph{What survived.}
+With all three holes closed, the soundness proof of Chapter~\ref{ch:metatheory} was run
+again through the stricter kernel. It passed, with the same output to the letter. It had
+never leaned on any of the three. That is worth being glad about, and it is worth being
+exact about too: the proof was right before, and we had less reason to think so than we
+said. A certificate from a kernel that will certify anything is not evidence, even when
+what it certifies is true.
+
+\begin{takeaway}
+To ask whether a proof checker is right, do not start from the proofs it accepts that
+should be accepted. Take each rule, and try to use it to prove something false.
+\end{takeaway}
+
+\paragraph{The false proof that called twice.}
+The kernel was attacked by reading. The refinement checker had been attacked by a machine
+for a long time, and Chapter~\ref{ch:adversary} left it with every suite green. It had also
+gone on growing: a lambda's result had been made to say more, so that more true programs
+could be proved. Here is a program from that period.
+
+\begin{lstlisting}[style=prog]
+fn main(io : IO) : IO =
+  let h = fn (x : Int) => let y = x + 1 in y in
+  let a = h(1) in
+  let b = h(2) in
+  print(io, show(100 / 0))
+\end{lstlisting}
+
+\noindent There is nothing hidden in it. The last line divides a hundred by zero, the zero
+is written out as a zero, and the three lines above have nothing to do with it. Give every
+call of a lambda the same names again, as the checker did then, and it says:
+
+\begin{lstlisting}[style=vok]
+ok: 1 obligation(s) proved
+\end{lstlisting}
+
+\noindent Run the program, and it stops with a division by zero.
+
+The lines that have nothing to do with it are the ones that did it. When the checker walks
+the body of \texttt{h}, it finds the inner \texttt{let} and gives the value \texttt{y} a name in
+the logic, together with what it knows: \texttt{y == x + 1}. That is correct. The name then
+travelled out with the answer, so that whoever called \texttt{h} would know something about
+what came back. That is correct as well, once. At the first call the checker learnt that
+\texttt{y == 1 + 1}. At the second it learnt that \texttt{y == 2 + 1}, about the same
+\texttt{y}. Both facts now stood side by side among the things it knew, and together they
+say that two is three. From there everything follows, that zero is not zero included. The
+solver was asked an honest question about a contradictory world, and gave the correct
+answer.
+
+It is the second of the three shapes in Chapter~\ref{ch:adversary}, a name that had changed
+hands, and the cure is as old as the shape: a value computed inside a function is a new
+value every time the function is called, and it needs a new name every time. With that in
+place the verdict is the one you would hope for. The two calls speak of \texttt{\$k2} and
+\texttt{\$k3}, and do not quarrel:
+
+\begin{lstlisting}[style=vfail]
+cannot prove: division by zero: 0 must be non-zero
+    goal: 0 /= 0
+    from: ((a == $k2 and $k2 == (1 + 1)) and (b == $k3 and $k3 == (2 + 1)))
+1 of 1 obligation(s) unproved
+\end{lstlisting}
+
+\paragraph{Why the nets missed it.}
+Every suite was green while this was so. The fixtures passed, the solver agreed with brute
+force, and the adversary had generated programs by the thousand, lambdas among them, and
+run everything it was told was proved. It had never called the same lambda
+twice. Nobody had decided that; nobody had thought of it either.
+
+You have read this lesson before. A generator only ever finds bugs in the language it can
+speak, and we had written that sentence down, taken it seriously, and taught the generator
+new words. What we had not noticed is that a language is more than its words. The
+generator could say \emph{lambda}, and it could say \emph{call}. It had no way of saying
+\emph{again}. It has one now, and the program above is a fixture in seven variations,
+\lstinline!prove/fixtures/84_twocalls_unsafe.lark!, each dividing by zero by a different road.
+
+But there is a limit to how much comfort to take from that. Every time the generator was
+taught something, it was taught what somebody had just been bitten by. To find the holes
+that nobody has imagined, you need a judge that does not depend on anybody's imagination.
+There was one in the room, and it had already rejected the program. It rejected eight of
+the variants we put to it, every one that the checker had wrongly let through, without
+having been told to look for anything.
+
+\paragraph{A checker with a proof.}
+That judge is a second refinement checker, written in Lean\index{Lean}, a proof assistant with a
+kernel of its own, much larger and much more used than ours. It differs from the first in one
+respect that matters. Beside the function that reads a program and answers yes or no stands
+a theorem about that function, checked by Lean:
+
+\begin{quote}
+\emph{If the checker says yes, then the program never gets stuck, however long it runs, and
+if it returns an answer, the answer satisfies its type.}
+\end{quote}
+
+\noindent A program that divides by zero is stuck, and so is one that reaches outside a
+string. So this is the promise of Chapter~\ref{ch:refinement}, made once for all
+programs in place of once for each fixture. No generator is needed to support it. There is no
+list of shapes that have been tried, because the theorem does not go by shapes.
+
+\begin{table}[ht]
+\centering
+\begin{tabular}{lrrr}
+ & \multicolumn{3}{c}{\textbf{the checker of this book}} \\
+\textbf{the proved checker} & accepts & cannot prove & finds an error \\
+\hline
+accepts & 94 & 0 & 6 \\
+rejects & 15 & 58 & 33 \\
+does not cover the whole file & 39 & 14 & 29 \\
+cannot read the file & 0 & 0 & 4 \\
+\end{tabular}
+\caption*{Two checkers on 292 Lark programs.}
+\end{table}
+
+It covers a part of Lark: functions, \texttt{let} and \texttt{if}, recursion, pairs, recursive
+data with \texttt{match}, integer arithmetic, refined fields, measures. That is enough to run the two checkers
+side by side on every Lark program we have, and the table shows how they compare. The number to
+look at first is the zero in the top row. There is no program that the proved checker
+accepts and ours is unable to prove. The six beside it break rules that the proved one does
+not look at, such as using an affine value twice.
+
+The number to look at second is the fifteen. Those are programs that our checker proves and
+the proved one turns down, and they are not mistakes on either side. The proved checker is the
+\emph{weaker} of the two. One of the fifteen is the safe twin of the program above, the one
+that calls a lambda twice and divides by something that really is not zero. The proved checker
+rejects it for the same reason that it was never fooled by the mutant: what a local
+function computes along the way, it does not remember at all. It cannot confuse two values
+of \texttt{y}, because it never kept the first.
+
+That is a fair picture of the bargain. Every convenience in the first checker is a place
+where it remembers something, and each thing it remembers is something it may remember
+wrongly. The second remembers only what somebody has proved it may.
+
+\paragraph{What the proof found that was not there to find.}
+To prove anything about a program that runs, you must first say what running is. So the
+machine of Chapter~\ref{ch:evaluator} was written down again as a mathematical object, and proved to give
+exactly the answers that the language's reduction rules give. That proof has nothing to do with
+refinements. It was preparation. And it would not go through, because the machine we were
+copying was wrong: it let a function's own name hide a parameter of the same name. Every
+implementation had the mistake, so every comparison between them was green. The correction is
+the third in Appendix~\ref{app:oracle}.
+
+This is the use of proof that is least often mentioned. We think of a proof as the
+thing that comes at the end and says that the work was good. Most of what this one was
+worth came earlier, while it still refused to go through.
+
+\paragraph{Who checks that, then.}
+Something is still believed. It is better to say what than to leave it to be discovered.
+
+The proved checker does not read Lark. It reads its own small language, and a translator stands
+between the two. The hardest part of the translator, the one that splits a \texttt{match} with nested
+patterns into simple choices, has a proof: the program it produces reaches the first row that
+fits, with the right value for every name. The rest is tested, in the way that this book has tested
+everything else, and has the standing that testing gives. The types of the built-in functions
+are written down by hand and believed. The integers are the unbounded ones, not the machine's. A
+program may still run for ever. Nothing ties any of it to the C that the compiler emits. And
+under it all is Lean, whose kernel is also a program that somebody wrote.
+
+The proved checker is also not in your hands in the way the rest of this book is. It lives in a
+repository of its own, outside the three trees, and it needs Lean to run. The attacks on the kernel you can repeat. Build
+\texttt{lcore} in \lstinline!prove/lcore/core/!, type in the one-line proof from the first hole or the
+declaration from the third (the kernel wants the real symbols for \texttt{Pi} and the arrows), and
+watch it refuse them.
+
+So the question in the title has no last answer. If each checker needs a checker, there is no
+top to the ladder, and nobody has ever built one. What changes from rung to rung is
+the \emph{kind} of thing you are asked to believe. At the bottom it was that a few thousand
+lines of Python, which had been wrong many times, were not wrong now. Further up it is that a
+stated theorem says what you think it says, and that a kernel used by thousands of people for
+other purposes does not happen to fail on this one. The second is not certainty. But it is
+smaller, it is written down, and more eyes than ours are on it. That is all that checking has ever
+been able to do for anyone: not to remove the need for trust, but to move it to where it costs
+least.

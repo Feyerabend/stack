@@ -50,13 +50,14 @@ papered over:
   \item It proves \emph{partial} correctness --- that the answer a program returns
         is right, not that it returns one.
   \item There is a seam at equality it does not fully close.
-  \item The verifier that discharges all of this is itself trusted code. It is not
-        yet proved correct to the standard it holds programs to.
+  \item The verifier that discharges all of this is itself trusted code. A second
+        checker, for a part of the language, has been proved correct; the one that
+        does the work in this book has not.
 \end{itemize}
 
-\noindent That last edge is where the work goes next, and it has begun: turning the
-checker's own logic into something the proof kernel can certify, so that the tool
-that keeps the promises is finally held to the promises it keeps.
+\noindent That last edge is where the work goes next, and it has begun: widening
+the part that is proved until it covers the language, so that the tool that keeps the
+promises is finally held to the promises it keeps.
 
 That leaves the oldest question, raised in the first chapter and set aside. The
 conclusion has to pick it up, because this book built exactly the thing the attack

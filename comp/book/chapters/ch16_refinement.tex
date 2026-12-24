@@ -6,7 +6,7 @@ Type safety is a promise about the language. It says nothing at all about whethe
 your sort function sorts. To promise \emph{that}, the type system has to be able
 to say it --- and then to check it. This chapter is about the smallest extension
 to Lark that makes such promises possible: it was built, it runs, and the suite
-that exercises it stands at seventy-five programs. This chapter presents the
+that exercises it stands at one hundred and sixty-seven programs. This chapter presents the
 extension itself --- what a refinement type is, what it catches, and how it
 fits the language; Chapter~\ref{ch:adversary} is about what it cost to make its
 verdicts mean something, and Chapter~\ref{ch:measures} follows it into trees.
@@ -150,9 +150,9 @@ scope, set beside the fact they were not enough to establish. The verdicts that 
 are verbatim output of the refinement checker, which lives in \lstinline!prove/oracle/!
 and rides on the same compiler the earlier chapters built.
 
-Each example is a matched pair --- a program that is safe, and a mutant of it carrying
-one real bug. The seventy-five of them sit in \lstinline!prove/fixtures/!, each safe
-program beside its mutant, and both halves earn their place for opposite reasons. A safe
+Each example here is a matched pair --- a program that is safe, and a mutant of it carrying
+one real bug. The whole suite, one hundred and sixty-seven programs, sits in
+\lstinline!prove/fixtures/!, most of it as such pairs, and both halves earn their place for opposite reasons. A safe
 program that does \emph{not} check would mean the checker is too weak to use; an unsafe
 one that \emph{does} check would mean it is worse than useless.
 

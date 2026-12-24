@@ -6,7 +6,7 @@
 
 > *Lark Builds Itself: Self-Hosting, Optimization, and Proof
 > by Set Lonnert, with AI coöperation — a companion to Code Crafting no. 4, The Language 
-> Stack (PDF, ~186 pp.)*
+> Stack (PDF, ~200 pp.)*
 
 This book follows one small purely functional language, Lark, past the point where it
 merely works and into the three things a working language can go on to do: build itself, 
@@ -28,7 +28,8 @@ A single discipline runs through it: every claim in the book is checked by a pro
 can run. The method starts as differential testing against the reference implementation
 and, in Part III, turns adversarial — generating hostile programs, running what the
 checker claims to have proved, and re-planting every bug ever fixed before trusting the
-net again. (Nine false proofs were found this way; none survived.)
+net again. (Nine false proofs were found this way. Later work found
+more, and an interlude tells how.)
 
 The only prerequisite is some programming — comfort with recursion and with the idea that
 a program can be data. No compiler theory or logic is assumed; every term is defined

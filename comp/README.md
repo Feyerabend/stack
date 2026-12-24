@@ -24,31 +24,45 @@ under `dev/`; a generator derives the reader's tree under `repo/`.** They are ne
 edited in the same place: `repo/` is regenerated from `dev/`, and the whole
 book-and-code story is two commands - regenerate, then check that nothing drifted.
 
-- [book/](./book/) - the book "Lark Builds Itself" (PDF only) - cites repo/ paths
+- [book/](./book/) - the book "Lark Builds Itself", LaTeX source and PDF - cites repo/ paths only
 - [repo/](./repo/) - the reader's companion tree - GENERATED from dev/, never hand-edited
 - [dev/](./dev/) - the working tangle - this is where code is actually written
-- [tools/](./tools/) - mkrepo.py (the generator) and oracle_drift.sh (the frozen-oracle audit)
+- [tools/](./tools/) - mkrepo.py (the generator) and larkview.py (the offline source viewer)
 
-For NOW: Alongside these sit the plan-and-log documents that drive the work and are not
-part of the reader's tree: `AIMS.md` (the north star), `STRUCTURE.md` (how the
-folders were reconciled), `LOG.md` (the dated running record), the three strand
-plans `SELFHOST.md` / `OPTIMIZE.md` / `PROVE.md`, and `ORACLE.md` (what has been
-done to the frozen reference). Maybe scrapped soon ..
+Two documents beside them hold for the whole: [AIMS.md](./AIMS.md) (the north star) and
+[ORACLE.md](./ORACLE.md) (what has been done to the reference compiler, and which of its
+faults are known). The working notes are in [dev/notes/](./dev/notes/), and are not part of
+the reader's tree.
+
+### The map
+
+There are two books and a workshop. The first book, *The Language Stack*, builds a language
+from the silicon up and has its code in `ch01`-`ch12` and `lark/`, one level above this
+folder. The second, *Lark Builds Itself*, is this folder. The workshop is `dev/`.
+
+Three programs here and in the separate `proof` repository check proofs, and they are easy
+to mix up:
+
+| Program | What it checks | Why believe it |
+|---|---|---|
+| `refine.py` (`dev/08/`) | that a Lark program keeps the conditions written in its types | it is __tested__, hard |
+| `lcore` (`dev/formal/`) | proofs written by hand, such as Lark's type soundness | it is small, and is read |
+| `larkcheck` (`proof`) | the same as `refine.py`, for a part of Lark | it is __proved__, in Lean |
 
 ### `dev/` - where the code lives
 
-The development tree is laid out by *history*, not by strand. Five folders:
+The development tree is laid out by *history*, not by strand. Six folders:
 
 * [dev/07/](./dev/07/) --
               the frozen Python reference compiler - the ORACLE.  Borrowed from
               the earlier book. A sealed, complete Lark (lexer -> parser ->
               type checker -> CEK interpreter -> TAC IR -> RV32 backend ->
               C runtime -> REPL -> nine samples), plus a Raspberry Pi Pico 2 / 2W
-              (RP2350, RISC-V) firmware build.  It is never edited: every claim
-              in Parts I and II is "the port agrees with 07".
-              See dev/07/README.md and ORACLE.md.
+              (RP2350, RISC-V) firmware build.  Every claim in Parts I and II is
+              "the port agrees with 07", so it is changed only when it is wrong,
+              and every change is written down.  See dev/07/README.md and ORACLE.md.
 
-* [dev/08/](./dev/dev/08/) --
+* [dev/08/](./dev/08/) --
              the refinement-checker fork of the oracle - 07's type checker grown
               until it discharges refinement obligations ({v:Int | v > 0} and the
               like).  The subject of Part III.  See dev/08/README.md.
@@ -60,12 +74,16 @@ The development tree is laid out by *history*, not by strand. Five folders:
               07.  The subject of Part I and Part II.
 
 * [dev/prove/](./dev/prove/) --
-              the verification corpus: 75 refinement fixtures, each a safe program
-              paired with a mutant carrying one real bug.  See dev/prove/README.md.
+              the verification corpus: 167 refinement fixtures, most of them pairs of
+              a safe program and a mutant carrying one real bug.  See dev/prove/README.md.
 
 * [dev/formal/](./dev/formal/) --
               the machine-checked metatheory: formal/proof/ holds the lcore proof
               kernel and the type-soundness proof of Lark, checked by lcore itself.
+
+* [dev/notes/](./dev/notes/) --
+              the running log and the plans of the three strands: LOG.md,
+              SELFHOST.md, OPTIMIZE.md, PROVE.md.
 
 
 ### `repo/` - the reader's tree (generated)
@@ -95,7 +113,7 @@ From the top level, `make help` lists every target:
 make repo      # regenerate repo/ from dev/            (tools/mkrepo.py)
 make check     # fail if repo/ drifted, then run the book's path & ref lints
 make book      # build the book PDF (runs the lints, then tectonic)
-make prove     # run the refinement checker over all 75 fixtures
+make prove     # run the refinement checker over all 167 fixtures
 make formal    # check the Lark soundness proof
 make test      # check + prove + formal
 ```

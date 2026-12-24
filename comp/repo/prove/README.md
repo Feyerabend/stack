@@ -1,6 +1,6 @@
 # `prove/` — What the machine can promise
 
-**Book: Part III, chapters 13–18.**
+**Book: Part III, chapters 14–19.**
 
 The compiler passes every test we have. That is worth something, and it is worth
 less than it sounds: the tests were written by the people who wrote the bugs, and
@@ -38,7 +38,7 @@ heart of it:
 Everything else in `oracle/` is the compiler the checker leans on (the same
 reference implementation the other strands call the oracle). Refinements **erase**:
 a program that checks is an ordinary Lark program, and running it never mentions
-them again. Chapters 16 and 18 read this code.
+them again. Chapters 17 and 19 read this code.
 
 A program is checked together with every module it imports: a caller owes what an
 imported function demands, and the imported bodies are checked too. Two modules may
@@ -63,7 +63,7 @@ discharged, and how many were not. A drifting count is a finding either way.
 | `adversary.py` | generates programs designed to be believed-or-caught, and confirms every "proved" program actually runs |
 | `solver_fuzz.py` | fuzzes the solver against brute force — it must never claim a contradiction that does not exist, nor prove a goal with a counterexample |
 
-Chapter 17 is about this: the checker is only trustworthy to the degree it
+Chapter 18 is about this: the checker is only trustworthy to the degree it
 survives something trying to fool it.
 
 ### `lcore/` — a proof checker, in about 4,000 lines of C
@@ -79,7 +79,7 @@ The idea it rests on is one of the strangest and most useful in the subject:
 > A function is an implication. Running a program *is* checking a proof.
 
 The type checker and the proof checker are not analogous. They are the same
-program. Chapter 14 reads this C code. `lcore-README.md` is the checker's own
+program. Chapter 15 reads this C code. `lcore-README.md` is the checker's own
 documentation, kept as it was.
 
 ### `lark-formal/` — the proof that Lark is sound
@@ -96,7 +96,7 @@ Lark, written down as mathematics and handed to the checker:
 
 Together with **progress** (a well-typed program is either finished or can take
 another step), preservation gives the type-safety claim above: a well-typed
-program never jams. Chapter 15 explains how such a thing is stated, how it is
+program never jams. Chapter 16 explains how such a thing is stated, how it is
 proved, and what it is like to have a machine reject your first three attempts.
 
 ## Running it
@@ -135,7 +135,7 @@ boundary does not vanish; it moves. Draw it honestly:
   the same thing as the Lark we read. The back end is trusted, not proved.
 - **The formal Lark is a model.** The language on paper and the language in the
   compiler are not the same object. The gap is small and it is real, and chapter
-  15 measures it rather than hiding it.
+  16 measures it rather than hiding it.
 - **The proof checker is trusted.** Something always is. The point of keeping it
   to 4,000 readable lines is to make that trust cheap.
 - **Refinement is partial correctness.** It proves the conditions you write — a
@@ -146,5 +146,5 @@ boundary does not vanish; it moves. Draw it honestly:
 - **Integers are mathematical.** The solver reasons over ℤ, not machine words;
   where that gap bites is named in the book, not papered over.
 
-Chapter 16 introduces the checker, chapter 17 attacks it, and chapter 18 pushes it
+Chapter 17 introduces the checker, chapter 18 attacks it, and chapter 19 pushes it
 as far as **measures** — facts about the *size or shape* of a value — will carry.

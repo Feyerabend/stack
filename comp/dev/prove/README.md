@@ -1,7 +1,7 @@
 
 ## `prove/` — the verification suite
 
-The programs the refinement checker is judged by ([`../../PROVE.md`](../../PROVE.md) V1.4).
+The programs the refinement checker is judged by ([`../notes/PROVE.md`](../notes/PROVE.md) V1.4).
 The checker lives next door in [`../08/`](../08/); run the suite through it from the
 repository root:
 

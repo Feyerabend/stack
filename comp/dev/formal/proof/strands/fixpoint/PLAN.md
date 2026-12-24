@@ -8,7 +8,7 @@
 > (C1==C2==C3 self-consistency), NOT equality against a pinned baseline — deliberately, because the
 > project's own rule is that an intentional `07/src` edit is *expected* to move the sha and is
 > re-confirmed by a human against `LOG.md`; a hard pin would fight that workflow. Second of the
-> AFFINE→FIXPOINT→BOOK sequence. Story: `../../../LOG.md` ▲ STRAND-FIXPOINT. The
+> AFFINE→FIXPOINT→BOOK sequence. Story: `../../../../notes/LOG.md` ▲ STRAND-FIXPOINT. The
 > is/is-not below is book-ready (DoD 2); __feeding ch13/ch15/interlude with the Thompson caveat is the
 > remaining item, done when the book reaches it.__
 
@@ -21,7 +21,7 @@ articulation and, more importantly, its __limit__.
 __The property (DONE, not to-do).__ The Lark-written compiler, compiled by itself,
 reproduces itself __byte-for-byte__: `stage1` emits `C1`, `C2` compiles it to `C2`,
 `C3` to `C3`, and `C1 == C2 == C3`. Three fixpoints of increasing strength are already
-closed (`../../../SELFHOST.md`): __F2__ (self-hosting fixpoint, closed 2026-07-08),
+closed (`../../../../notes/SELFHOST.md`): __F2__ (self-hosting fixpoint, closed 2026-07-08),
 __F2⁺__ (the *typechecking* compiler's native fixpoint), and the __O5′__ optimizing
 fixpoint. Verified by `self/tests/bootstrap.py` and re-runnable:
 

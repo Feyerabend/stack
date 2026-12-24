@@ -1,7 +1,7 @@
 
 ## `08/` — the refinement fork of the oracle
 
-This is the tree the *PROVE* axis owns ([`../../PROVE.md`](../../PROVE.md)): where
+This is the tree the *PROVE* axis owns ([`../notes/PROVE.md`](../notes/PROVE.md)): where
 refinement types (`{ v : Int | v >= 0 }`), verification-condition generation and
 the QF-UFLIA decision procedure get built, in Python, before any of it is ported
 to Lark.

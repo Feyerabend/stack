@@ -6,7 +6,7 @@
 > 2 files / 0 errors, `make affine-controls` → 4/4 refused, main summit untouched. Built
 > `SlotLe`/`Consumed` as __functional recursive predicates__ (no Id/J/inversion) and used
 > __context threading__ (subsumes the `Split` sketched below — no partition relation needed).
-> Story: `../../../LOG.md` ▲ STRAND-AFFINE. __Remaining, optional:__ M3 (the IO
+> Story: `../../../../notes/LOG.md` ▲ STRAND-AFFINE. __Remaining, optional:__ M3 (the IO
 > token `TIO`), the `Expr Γ τ`/`Ctx` erasure bridge, M4 (operational reading — named boundary
 > if it walls). The rung ladder below is the original design; it stands as written.
 

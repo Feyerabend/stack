@@ -178,7 +178,10 @@ The proof is about Lark's rules, not about the machine that ultimately runs them
 \item \textbf{The proof checker is trusted.} Everything rests on the small kernel
 of Chapter~\ref{ch:checker} being correct --- and on its labelled escape hatches,
 one of which, the index-shifting primitive, this development uses in its
-substitution lemma. The trusted base is small and it is read, but it is trusted.
+substitution lemma. The trusted base is small and it is read, but it is trusted, and
+reading was not enough: this kernel has accepted three proofs of the empty type. All three
+ways in are closed, and the soundness proof, which used none of them, still checks. The
+interlude on page~\pageref{il:whochecks} tells what they were.
 \item \textbf{Universal progress is argued, not mechanised.} As the first section
 set out: the values and every reduction rule are certified, and evaluation
 soundness is proved, but the statement quantified over \emph{every} well-typed

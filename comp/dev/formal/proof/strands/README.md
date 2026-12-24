@@ -8,7 +8,7 @@ inversion inside `indrec Expr`*, which lcore cannot express (it cannot refine th
 `Ctx` index to `empty` under the eliminator). It is also *unnecessary*: Lark is
 strongly normalizing (STLC, no recursion), so the ∃-form already IS the stronger
 statement and the ∀-form's "safe under divergence" is vacuous. That boundary is
-recorded in `../../../LOG.md` (entry `V3-DESCEND-WALL`) and `../../../PROVE.md`.
+recorded in `../../../notes/LOG.md` (entry `V3-DESCEND-WALL`) and `../../../notes/PROVE.md`.
 
 These three strands are the *other* ways up — each attacks or dodges a different
 boundary rather than the one that walled off DESCEND. They are exploratory: the
