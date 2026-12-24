@@ -1,0 +1,48 @@
+(* 50 — `==` on a Bool and on a program's own types.
+
+   Two values are equal when they have the same constructor with the same contents, all the
+   way down.  That is the logic's equality wherever no Float can be inside, so what holds of
+   one side holds of the other, and a value equals itself. *)
+
+module DataEqSafe
+
+type Color = | Red | Green | Blue
+type Shape = | Dot | Box of Int, Color
+type Tree = | Leaf | Node of Tree, Int, Tree
+
+impl Copy for Color = {}
+
+fn weight(c : Color) : Int =
+  match c with
+  | Red => 1
+  | Green => 2
+  | Blue => 3
+  end
+
+fn color(c : Color) : Int =
+  if c == c then weight(c) else 1 / 0
+
+fn flag(a : Bool, b : Bool) : Int =
+  if a == b
+  then (if b == a then 1 else 1 / 0)
+  else (if a != b then 0 else 1 / 0)
+
+fn width(n : Int, m : Int) : Int =
+  if n == m
+  then (if Box(n, Red) == Box(m, Red) then n else 1 / 0)
+  else (if Box(n, Red) == Box(m, Red) then 1 else 0)
+
+fn yes(b : Bool) : String = if b then "yes" else "no"
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(color(Blue))) in
+  let io = print(io, int_to_string(flag(True, True))) in
+  let io = print(io, int_to_string(flag(True, False))) in
+  let io = print(io, int_to_string(width(4, 4))) in
+  let io = print(io, int_to_string(width(4, 5))) in
+  let io = print(io, yes(Red == Green)) in
+  let io = print(io, yes(Dot != Box(1, Red))) in
+  let io = print(io, yes(Node(Node(Leaf, 1, Leaf), 2, Leaf) == Node(Node(Leaf, 1, Leaf), 2, Leaf))) in
+  let io = print(io, yes(Node(Node(Leaf, 1, Leaf), 2, Leaf) == Node(Leaf, 2, Node(Leaf, 1, Leaf)))) in
+  let io = print(io, yes((1, True) == (1, True))) in
+  print(io, yes(() == ()))

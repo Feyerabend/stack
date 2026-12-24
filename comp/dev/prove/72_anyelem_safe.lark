@@ -1,0 +1,44 @@
+(* 72 (safe) — A MEASURE FOR A LIST OF ANYTHING, AT A LIST OF SOMETHING.
+
+   What `len` and `starts` say of a list of any type they say of a list of Int, and `len`
+   does not look at the elements, so they may be Floats too. *)
+
+module AnyelemSafe
+
+type Row a = | End | Put of a, Row(a)
+
+measure len(xs : Row(a)) : {v : Int | v >= 0} =
+  match xs with
+  | End       => 0
+  | Put(x, r) => 1 + len(r)
+  end
+
+measure starts(xs : Row(a), y : a) : Bool =
+  match xs with
+  | End       => false
+  | Put(x, r) => x == y
+  end
+
+measure sum(xs : Row(Int)) : Int =
+  match xs with
+  | End       => 0
+  | Put(x, r) => x + sum(r)
+  end
+
+fn ints(xs : Row(Int)) : {v : Int | v == len(xs)} =
+  match xs with | End => 0 | Put(x, r) => let k = ints(r) in 1 + k end
+
+fn floats(xs : Row(Float)) : {v : Int | v == len(xs)} =
+  match xs with | End => 0 | Put(x, r) => let k = floats(r) in 1 + k end
+
+fn three(xs : {l : Row(Int) | starts(l, 3)}) : {v : Int | v == 3} =
+  match xs with | End => 3 | Put(x, _) => x end
+
+fn total(xs : Row(Int)) : {v : Int | v == sum(xs)} =
+  match xs with | End => 0 | Put(x, r) => let k = total(r) in x + k end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(ints(Put(5, Put(6, End))))) in
+  let io = print(io, int_to_string(floats(Put(1.5, End)))) in
+  let io = print(io, int_to_string(three(Put(3, End)))) in
+  print(io, int_to_string(total(Put(5, Put(6, End)))))

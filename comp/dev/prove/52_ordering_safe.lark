@@ -1,0 +1,34 @@
+(* 52 — `<`, `<=`, `>` and `>=` order Int, Float and String, and nothing else.
+
+   `less` compares whatever it is given, so it may be given any of the three.  The impls for
+   Pair ask the same of what is in the pair. *)
+
+module OrderingSafe
+
+trait Sorted a = {
+  fn sorted : a -> Bool
+}
+
+type Pair a = | Pair of a, a
+
+fn less(a : t, b : t) : Bool = a < b
+
+impl Sorted for Pair(a) = {
+  fn sorted(p) = match p with | Pair(x, y) => x <= y end
+}
+
+impl Show for Pair(a) = {
+  fn show(p) = match p with | Pair(x, y) => if x > y then "falls" else "climbs" end
+}
+
+fn share(a : Int, b : Int) : Int = if a < b then 100 / (b - a) else 0
+
+fn yes(b : Bool) : String = if b then "yes" else "no"
+
+fn main(io : IO) : IO =
+  let io = print(io, yes(less(1, 2))) in
+  let io = print(io, yes(less(2.5, 1.5))) in
+  let io = print(io, yes(less("a", "b"))) in
+  let io = print(io, yes(sorted(Pair(3, 3)))) in
+  let io = print(io, show(Pair("b", "a"))) in
+  print(io, int_to_string(share(1, 5)))

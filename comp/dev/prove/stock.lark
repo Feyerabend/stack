@@ -1,0 +1,30 @@
+(* What 62 and `careless.lark` import: one of each thing that can carry a requirement or
+   a promise across an import. *)
+
+module Stock
+
+export type Stock = | Empty | Crate of Int, Stock
+
+measure crates(s : Stock) : {n : Int | n >= 0} =
+  match s with
+  | Empty          => 0
+  | Crate(_, rest) => 1 + crates(rest)
+  end
+
+export trait Split a = {
+  fn split : a -> {k : Int | k > 0} -> Int
+}
+
+impl Split for Stock = {
+  fn split(s, k) = match s with | Empty => 0 | Crate(n, _) => n / k end
+}
+
+export fn share(total : Int, among : {v : Int | v != 0}) : Int = total / among
+
+export fn atleast(n : Int) : {v : Int | v > 0} = if n > 0 then n else 1
+
+export fn top(s : {v : Stock | crates(v) > 0}) : Int =
+  match s with
+  | Empty       => 1 / 0
+  | Crate(n, _) => n
+  end

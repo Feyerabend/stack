@@ -1,0 +1,36 @@
+(* 46 — a function may stand before what it uses.
+
+   The checker reads the whole file before it judges a body, so the order of the
+   declarations is no part of what is proved.  The machine must then not care either:
+   a proved program that stops at `unbound` would make the proof worth little. *)
+
+module OrderSafe
+
+trait Parts a = {
+  fn parts : a -> {v : Int | v > 0}
+}
+
+type Dot = | Dot
+
+(* Before the impl of `parts`, and before the impl of `show`. *)
+fn share(d : Dot) : Int = let p = parts(d) in 100 / p
+fn label(d : Dot) : String = show(d)
+
+(* A method may use a function further down. *)
+impl Parts for Dot = {
+  fn parts(d) = four(0)
+}
+
+impl Show for Dot = {
+  fn show(d) = "dot"
+}
+
+fn four(n : Int) : {v : Int | v == 4} = 4
+
+(* `share` is called while the file is still being read. *)
+let early : Int = share(Dot)
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(early)) in
+  let io = print(io, label(Dot)) in
+  print(io, show(3))

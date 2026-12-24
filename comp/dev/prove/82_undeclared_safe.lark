@@ -1,0 +1,17 @@
+(* 82 (safe) — A CONSTRUCTOR HOLDS WHAT ITS TYPE SAYS.
+
+   `Tag(b)` says what is in the tag, so half is only given one with a string. *)
+
+module UndeclaredSafe
+
+type Tag b = | Blank | Tag of b
+
+fn half(t : Tag(String)) : Int =
+  match t with
+  | Blank  => 0
+  | Tag(s) => 12 / (string_length(s) + 1)
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(half(Tag("abc")))) in
+  print(io, if Tag(1) == Tag(2) then "same" else "not the same")

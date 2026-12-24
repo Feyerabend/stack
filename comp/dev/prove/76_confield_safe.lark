@@ -1,0 +1,28 @@
+(* 76 (safe) — A FIELD KEEPS WHAT THE CALL THAT FILLED IT PROMISED.
+
+   What is put in a constructor is what a pattern takes out, however deep it lies, and
+   whether the type is the program's own or the builtin List and Result. *)
+
+module ConfieldSafe
+
+type Box = | Box of Int
+type Pair a = | Pair of a, Int
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn pick(s : String) : Int =
+  match size(s) with
+  | 0 => 1
+  | n => some(n)
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(match Box(size("abc")) with | Box(n) => some(n + 1) end)) in
+  let p = Pair(Box(size("a")), size("ab") + 1) in
+  let io = print(io, int_to_string(match p with | Pair(Box(a), b) => some(a + b) end)) in
+  let xs = Cons(0, Cons(size("") + 2, Nil)) in
+  let io = print(io, int_to_string(match xs with | Cons(_, Cons(n, _)) => some(n) | _ => 0 end)) in
+  let io = print(io, int_to_string(match Ok(size("ab")) with | Ok(n) => some(n + 1) | Err(_) => 0 end)) in
+  print(io, int_to_string(pick("abcd")))

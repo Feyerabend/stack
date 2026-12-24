@@ -1,0 +1,11 @@
+(* 62 (unsafe) — the same calls, each with an argument the import forbids. *)
+
+module ImportUnsafe
+
+import Stock
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(share(12, 0 - atleast(3) + 3))) in
+  let io = print(io, int_to_string(share(12, 0))) in
+  let io = print(io, int_to_string(top(Empty))) in
+  print(io, int_to_string(split(Crate(9, Empty), 0)))

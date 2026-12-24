@@ -1,0 +1,21 @@
+(* reading — A MODULE FOR 68 TO IMPORT.
+
+   `string_to_int` gives a builtin `Result`, and `Ok` here is the builtin one too. *)
+
+module Reading
+
+fn whole(s : String) : Result(Int, String) =
+  match string_to_int(s) with
+  | Ok(n)  => if n >= 0 then Ok(n) else Err("negative")
+  | Err(e) => Err(e)
+  end
+
+fn under(n : Int, most : Int) : {v : Int | v <= most} = if n < most then n else most
+
+export fn amount(s : String, most : {m : Int | m > 0}) : {v : Int | v <= most} =
+  match whole(s) with
+  | Ok(n)  => under(n, most)
+  | Err(_) => 0
+  end
+
+fn main(io : IO) : IO = print(io, int_to_string(amount("12", 20)))

@@ -1,0 +1,23 @@
+(* 58 — show as a value, at types that can be shown.
+
+   A function that hands `show` on asks nothing itself.  Each use of it does, by the
+   type it is used at: a primitive type, or one with an impl of Show. *)
+
+module ShowValueSafe
+
+type Coin = | Coin of Int
+
+impl Show for Coin = {
+  fn show(c) = match c with
+    | Coin(n) => show(n) + "kr"
+  end
+}
+
+fn use(f : a -> String, x : a) : String = f(x)
+
+fn shown(x : a) : String = use(show, x)
+
+fn main(io : IO) : IO =
+  let io = print(io, shown(Coin(5)) + " " + shown(7) + " " + shown("seven")) in
+  let s = show in
+  print(io, s(1.5) + " " + s(True) + " " + s(Coin(2)))

@@ -1,0 +1,34 @@
+(* 37 — a call may hand over its arguments a few at a time.
+
+   `quotient` demands a non-zero `b`.  Lark functions are curried, so `quotient(a)` is a
+   function in its own right, and it still demands a non-zero argument.  Whoever makes
+   the last call pays: `quotient(a)(2)`, `half(3)` after a `let`, and `at_two`, which
+   is promised nothing about its argument and so may only be given a function that
+   accepts every Int.
+
+   `gap` is about names.  Its last contract mentions `a` and `b`, and `shift` passes a
+   variable called `b` for `a`.  The two must not be confused. *)
+
+module PartialSafe
+
+fn quotient(a : Int, b : {v : Int | v != 0}) : Int = a / b
+
+fn gap(a : Int, b : Int, c : {v : Int | v != a + b}) : Int = 100 / (c - a - b)
+
+fn at_two(f : Int -> Int) : Int = f(2)
+
+fn add(a : Int, b : Int) : Int = a + b
+
+fn shift(b : Int) : Int =
+  let g = gap(b) in
+  g(1, b + 2)
+
+fn above(a : Int, b : {v : Int | v > a}) : {v : Int | v > a} = b
+
+fn main(io : IO) : IO =
+  let half = quotient(10) in
+  let io = print(io, int_to_string(quotient(8)(2))) in
+  let io = print(io, int_to_string(half(3))) in
+  let io = print(io, int_to_string(at_two(add(1)))) in
+  let io = print(io, int_to_string(shift(5))) in
+  print(io, int_to_string(above(2)(3)))

@@ -1,0 +1,29 @@
+(* 37 — the mutant.  The same functions, and every call breaks the contract.
+
+   Each of the four is wrong in its own way: the last argument is zero in a call of a
+   call, zero after a `let`, zero inside a function that was handed `quotient(1)` as an
+   ordinary `Int -> Int`, and — in `shift` — equal to `a + b` only if the caller's `b`
+   is kept apart from the parameter `b`.  Any of them divides by zero when run. *)
+
+module PartialUnsafe
+
+fn quotient(a : Int, b : {v : Int | v != 0}) : Int = a / b
+
+fn gap(a : Int, b : Int, c : {v : Int | v != a + b}) : Int = 100 / (c - a - b)
+
+fn at_zero(f : Int -> Int) : Int = f(0)
+
+fn direct(a : Int) : Int = quotient(a)(0)
+
+fn later(a : Int) : Int =
+  let g = quotient(a) in
+  g(0)
+
+fn passed(a : Int) : Int = at_zero(quotient(a))
+
+fn shift(b : Int) : Int =
+  let g = gap(b) in
+  g(1, b + 1)
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(direct(1) + later(1) + passed(1) + shift(5)))

@@ -1,0 +1,21 @@
+(* 53 — `-`, `*` and `/` compute with Int and Float, and so does a minus sign in front.
+   `+` also joins two strings.
+
+   `twice` adds whatever it is given to itself, so it may be given any of the three.  `flip`
+   may be given a number, but not a string. *)
+
+module ArithSafe
+
+fn twice(a : t) : t = a + a
+
+fn flip(a : t) : t = -a
+
+fn share(a : Int, b : Int) : Int = if a < b then 100 / (b - a) else 0
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(twice(4))) in
+  let io = print(io, twice("ab")) in
+  let io = print(io, int_to_string(float_to_int(twice(1.5)))) in
+  let io = print(io, int_to_string(flip(7))) in
+  let io = print(io, int_to_string(float_to_int(flip(2.0)))) in
+  print(io, int_to_string(share(1, 5)))

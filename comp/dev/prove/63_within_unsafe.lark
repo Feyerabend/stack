@@ -1,0 +1,10 @@
+(* 63 (unsafe) — AN IMPORTED BODY IS PART OF THE PROGRAM.
+
+   Nothing in this file is wrong.  `half` divides by zero two imports away, and `ok`
+   here would be about a program that stops. *)
+
+module WithinUnsafe
+
+import Careless
+
+fn main(io : IO) : IO = print(io, int_to_string(half(8)))

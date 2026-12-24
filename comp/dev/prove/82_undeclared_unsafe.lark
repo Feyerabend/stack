@@ -1,0 +1,18 @@
+(* 82 (unsafe) — A TYPE DOES NOT DECLARE THE TYPE VARIABLE OF ITS CONSTRUCTOR.
+
+   `Tag` does not say what is in the tag, and so nothing would stop half from being
+   given one with an Int, and taking its length as if it were a string. *)
+
+module UndeclaredUnsafe
+
+type Tag = | Blank | Tag of b
+
+fn half(t : Tag) : Int =
+  match t with
+  | Blank  => 0
+  | Tag(s) => 12 / (string_length(s) + 1)
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(half(Tag(1)))) in
+  print(io, if Tag(1) == Tag(2) then "same" else "not the same")

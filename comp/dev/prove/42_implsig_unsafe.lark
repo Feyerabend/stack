@@ -1,0 +1,24 @@
+(* 42 — the mutant.  The trait says Int, the impl gives a Float, and the Float is NaN.
+
+   A caller who trusts the trait can prove that `else` is never reached.  It is, and it
+   divides by zero.  Nothing is wrong with that proof: the impl is refused, by HM, before
+   there is anything to prove. *)
+
+module ImplSigUnsafe
+
+trait Pick a = {
+  fn size : a -> Int
+}
+
+type Dot = | Dot
+
+impl Pick for Dot = {
+  fn size(d) = 0.0 / 0.0
+}
+
+fn self(d : Dot) : Int =
+  let n = size(d) in
+  if n == n then 1 else 100 / 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(self(Dot)))

@@ -1,0 +1,10 @@
+(* What 63 imports.  `half` is wrong, and it is only wrong
+   inside: its contract demands nothing, so no caller can be blamed. *)
+
+module Careless
+
+import Stock exposing (share)
+
+fn none(u : Int) : Int = 0
+
+export fn half(n : Int) : Int = share(n, none(n))

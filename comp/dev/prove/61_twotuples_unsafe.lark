@@ -1,0 +1,21 @@
+(* 61 — two impls for tuples of different types.
+
+   A tuple carries no name at run time, so to the machine these are two impls for the same
+   type, and the last would get every tuple there is. *)
+
+module TwoTuplesUnsafe
+
+trait Size a = {
+  fn size : a -> Int
+}
+
+impl Size for (Int, Int) = {
+  fn size(p) = match p with | (x, y) => x + y end
+}
+
+impl Size for (String, Int) = {
+  fn size(p) = match p with | (s, n) => n end
+}
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(size(("a", 2))))

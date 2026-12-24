@@ -1,0 +1,16 @@
+(* 52 — the mutant.  `less` is given two values of type Bool.
+
+   Nothing says whether False comes before True, and the machine has no answer either.  The
+   division is in order, and still the program would stop at `<`.  The fault is not in
+   `less`, but where it is used. *)
+
+module OrderingUnsafe
+
+fn less(a : t, b : t) : Bool = a < b
+
+fn share(a : Int, b : Int) : Int = if a < b then 100 / (b - a) else 0
+
+fn pick(p : Bool, q : Bool) : Int = if less(p, q) then share(1, 5) else 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(pick(False, True)))

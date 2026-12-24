@@ -1,0 +1,14 @@
+(* 74 (unsafe) — MINUS TURNS A PROMISE ROUND.
+
+   `size` never returns less than 0, and `-size(s)` does.  Believing otherwise would
+   prove the division in `main`, which divides by zero. *)
+
+module NegateUnsafe
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn below(n : Int) : {v : Int | v >= 0} = -size("!")
+
+fn main(io : IO) : IO =
+  let n = below(0) in
+  print(io, int_to_string(12 / (1 + n)))

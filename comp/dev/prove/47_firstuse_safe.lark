@@ -1,0 +1,14 @@
+(* 47 — a polymorphic name may be the first thing a program uses.
+
+   `show` is for every type, and each use of it is at a type of its own.  That holds for
+   the first use in the file as for any other, and nothing has to be declared before it. *)
+
+module FirstUseSafe
+
+let label : String = show(3)
+
+fn share(n : {v : Int | v > 0}) : Int = 100 / n
+
+fn main(io : IO) : IO =
+  let io = print(io, label) in
+  print(io, int_to_string(share(4)))

@@ -1,0 +1,49 @@
+(* 51 — a top-level `let` may only need what stands above it.
+
+   A function runs when it is called, and by then the whole file has been read.  The value
+   of a `let` is worked out where the `let` stands.  Everything it runs must be there
+   already, and that is all it asks: a function that is only put away, or that is the
+   value of the `let`, may well use something further down. *)
+
+module LetOrderSafe
+
+trait Parts a = {
+  fn parts : a -> {v : Int | v > 0}
+}
+
+fn share(d : Dot) : Int = let p = parts(d) in 100 / p
+
+fn next(n : Int) : Int = after(n)
+
+(* Neither of these calls `after` or `parts` yet. *)
+let kept : Kept = Kept(next)
+let half : Dot -> Int = fn(d) => share(d) / 2
+
+(* A type may be declared anywhere. *)
+let dot : Dot = Dot
+
+type Dot = | Dot
+type Bar = | Bar
+type Kept = | Kept of (Int -> Int)
+
+impl Copy for Dot = {}
+
+impl Parts for Dot = {
+  fn parts(d) = 4
+}
+
+(* `parts` has no impl for Bar yet, and need not have one. *)
+let early : Int = share(dot) + half(dot)
+
+impl Parts for Bar = {
+  fn parts(b) = 5
+}
+
+fn after(n : Int) : Int = n + 1
+
+let late : Int = match kept with | Kept(f) => f(1) end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(early)) in
+  let io = print(io, int_to_string(late)) in
+  print(io, int_to_string(parts(Bar)))

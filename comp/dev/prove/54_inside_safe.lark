@@ -1,0 +1,54 @@
+(* 54 — a method used on another type, inside an impl of it.
+
+   In the body of an impl the method's name is still the trait's.  The argument says
+   which impl is run, there as anywhere else: the one the call stands in, one further
+   down, or what the machine has for the primitive types. *)
+
+module InsideSafe
+
+type Line = | Line of Point, Point
+type Point = | Point of Int, Int
+type Path = | End | Step of Point, Path
+
+impl Show for Line = {
+  fn show(l) = match l with
+    | Line(p, q) => show(p) + "-" + show(q)
+  end
+}
+
+impl Show for Point = {
+  fn show(p) = match p with
+    | Point(x, y) => "<" + show(x) + "," + show(y) + ">"
+  end
+}
+
+impl Show for Path = {
+  fn show(p) = match p with
+    | End => "."
+    | Step(q, rest) => show(q) + show(rest)
+  end
+}
+
+trait Add a = {
+  fn add : a -> Int -> Int
+}
+
+type Cell = | Cell of Int
+type Row = | Row of Cell, Cell
+
+impl Add for Row = {
+  fn add(r, k) = match r with
+    | Row(a, b) => add(a, k) * 100 + add(b, k + 1)
+  end
+}
+
+impl Add for Cell = {
+  fn add(c, k) = match c with
+    | Cell(n) => if n == 0 then k else add(Cell(n - 1), k + 1)
+  end
+}
+
+fn main(io : IO) : IO =
+  let io = print(io, show(Line(Point(1, 2), Point(3, 4)))) in
+  let io = print(io, show(Step(Point(5, 6), Step(Point(7, 8), End)))) in
+  print(io, int_to_string(add(Row(Cell(2), Cell(3)), 10)))

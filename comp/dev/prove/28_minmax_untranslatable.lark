@@ -1,23 +1,16 @@
-(* 28 — a min/max axiom the checker cannot STATE, and so must decline, not raise.
+(* 28 — `min` OF TWO `if`S: ARGUMENTS WITHOUT A TERM, BUT NOT WITHOUT A TYPE.
 
-   The adversary that speaks `min`/`max` (V2.4c step 3, Part A) found this the moment it
-   could say it.  `min`/`max` carry an axiom about their result — `min(a, b) <= a`, and the
-   rest — instantiated at every application an obligation mentions (step 1).  But an
-   argument the logic cannot NAME is skolemised, and a skolem for a term-level `if` (which
-   is untranslatable, V2.4c step 2) lands at sort OTHER.  The axiom then reads
-   `min($k1, $k2) <= $k1` — an ORDER comparison on a non-integer term — and the solver
-   RAISED `comparison on non-integer terms`, turning a legal program into no answer at all.
+   `min`/`max` carry an axiom about their result — `min(a, b) <= a`, and the rest —
+   instantiated at every application an obligation mentions.  A term-level `if` has no
+   term in the logic, so each argument here is skolemised, and the axiom speaks of
+   `min($k1, $k2)`.  What each branch said of its value is in the `if`'s type, and it
+   holds of the skolem, for the call as much as for the argument.
 
-   That is the failure `torture` names: the only failing grade is no verdict.  The fix is
-   `_instantiate`'s rule one table over — `result_axioms` now takes the sort context and
-   DROPS an instantiation whose order-comparisons are not both integers, exactly as the
-   solver's own `arith` bucket would demand.  Where the checker cannot speak, it says
-   NOTHING: `min`'s result stays opaque, and the division by it goes honestly unproved.
+   So the divisor is never 0: at x == 0 both arguments are 1, and otherwise the first is
+   x and the second is x or 1.  Had the second read `x >= 0` it would be 0 at x == 0.
 
-   Both arguments to `min` here are term-level `if`s (untranslatable), so the axiom cannot
-   fire; the divisor `min(...)` is opaque; `100 / min(...)` is UNPROVED.  It is safe at run
-   time (`min(5, 5)` is 5), which makes it the good half of the pair: the checker is too
-   weak here, and too weak is allowed — RAISING is not. *)
+   The program must get a VERDICT whatever the skolems are sorted: `result_axioms` drops
+   an instantiation whose order-comparisons are not between integers, and never raises. *)
 
 module MinMaxUntranslatable
 

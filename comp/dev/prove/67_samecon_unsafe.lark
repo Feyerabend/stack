@@ -1,0 +1,11 @@
+(* 67 (unsafe) — TWO MODULES, ONE CONSTRUCTOR.
+
+   The type has a name of its own, but `stock.lark` has an `Empty` too. *)
+
+module SameconUnsafe
+
+import Stock exposing (share)
+
+type Glass = | Empty | Full of Int
+
+fn main(io : IO) : IO = print(io, int_to_string(share(12, 3)))

@@ -1,0 +1,28 @@
+(* 40 — the mutant.  Every impl asks for more than its trait does.
+
+   The bodies are right about what they ask for, and the call breaks nothing the trait
+   says.  Only the step between the two is wrong, so that is where it is refused. *)
+
+module ImplUnsafe
+
+trait Share a = {
+  fn share : a -> Int -> Int
+}
+
+trait Gap a = {
+  fn gap : a -> Int -> {v : Int | v > 0} -> Int
+}
+
+type One = | One
+type Two = | Two
+
+impl Share for One = {
+  fn share(t, n : {v : Int | v != 0}) = 100 / n
+}
+
+impl Gap for Two = {
+  fn gap(t, a, b : {v : Int | v != a}) = 100 / (b - a)
+}
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(share(One, 0) + gap(Two, 3, 3)))

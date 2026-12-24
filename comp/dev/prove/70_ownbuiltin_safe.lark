@@ -1,0 +1,13 @@
+(* 70 (safe) — A RESULT OF ITS OWN.
+
+   This one has its fields the other way round, so it has a name of its own too.  The
+   constructors may be called Ok and Err: they take one thing each, as the builtin ones. *)
+
+module OwnbuiltinSafe
+
+type Answer a b = | Ok of b | Err of a
+
+fn part(n : {k : Int | k > 0}) : Answer(String, Int) = Ok(12 / n)
+
+fn main(io : IO) : IO =
+  print(io, match part(4) with | Ok(n) => int_to_string(n) | Err(s) => s end)

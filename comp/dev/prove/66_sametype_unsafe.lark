@@ -1,0 +1,12 @@
+(* 66 (unsafe) — TWO MODULES, ONE TYPE.
+
+   `stock.lark` has a `Stock` too.  An `impl` is found by the name of the type when the
+   program runs, and so is a value by its constructor's, so no two modules may share one. *)
+
+module SametypeUnsafe
+
+import Stock exposing (share)
+
+type Stock = | None | Pile of Int
+
+fn main(io : IO) : IO = print(io, int_to_string(share(12, 3)))

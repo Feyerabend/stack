@@ -1,0 +1,25 @@
+(* 75 (unsafe) — A CALL HANDED TO ANOTHER CALL PROMISES NO MORE THAN IT SAID.
+
+   `size` may return 0, and then `add(size(s), 0)` and the first half of `both(size(s))`
+   are 0 too.  The promise is `size`'s own, and says nothing of `inc(0 - 1)`. *)
+
+module CallargUnsafe
+
+fn some(n : {k : Int | k > 0}) : Int = 12 / n
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s)
+
+fn inc(x : Int) : {v : Int | v == x + 1} = x + 1
+
+fn add(x : Int, y : Int) : {v : Int | v == x + y} = x + y
+
+fn both(x : Int) : ({v : Int | v == x}, {v : Int | v > x}) = (x, x + 1)
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(some(inc(size("abc"))))) in
+  let io = print(io, int_to_string(12 / inc(0 - 1))) in
+  let more = add(size("ab")) in
+  let io = print(io, int_to_string(some(more(0)))) in
+  match both(size("a")) with
+  | (b, _) => print(io, int_to_string(some(b)))
+  end

@@ -1,0 +1,50 @@
+(* 38 — the mutant.  Every function is wrong, and each looks right to a checker that
+   takes two variables with one name for one variable.
+
+   `again` would know `x == x + 1`, and from that anything follows.  `before` divides
+   by zero for 5, whatever the inner `s` is.  `result` returns less than its parameter.
+   In `outlived` the first `x` is out of scope but is still what `y` equals.  `arm`
+   rebinds in a pattern, `global` hides a global that a contract mentions, and `value`
+   uses the name that a refinement gives its value. *)
+
+module ShadowUnsafe
+
+let lim : Int = 3
+
+fn again(x : Int) : Int =
+  let x = x + 1 in
+  100 / 0
+
+fn before(s : Int) : Int =
+  let y = s in
+  let s = 9 in
+  s / (y - 5)
+
+fn result(x : Int) : {v : Int | v > x} =
+  let x = 0 in
+  1
+
+fn outlived(s : Int) : Int =
+  let y = (let x = 1 in x) in
+  let x = 5 in
+  x / (y - 1)
+
+fn arm(x : Int) : Int =
+  match x + 1 with
+  | x => 100 / 0
+  end
+
+fn off(b : {v : Int | v != lim}) : Int = 100 / (b - lim)
+
+fn global(s : Int) : Int =
+  let lim = 8 in
+  off(3)
+
+fn value(s : Int) : Int =
+  let v = s in
+  let w = v + 1 in
+  100 / 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(again(1) + before(5) + result(7) + outlived(0)
+                          + arm(1) + global(0) + value(1)))

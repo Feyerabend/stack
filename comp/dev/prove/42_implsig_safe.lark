@@ -1,0 +1,41 @@
+(* 42 — an impl has the type its trait gives it.
+
+   Whoever calls a method has only the trait to go by, and so does a proof about the
+   call.  A body is therefore checked at the trait's type.  It may leave its parameters
+   unannotated, and it must work for every type the trait leaves open. *)
+
+module ImplSigSafe
+
+trait Pick a = {
+  fn size : a -> Int
+  fn keep : a -> b -> b
+}
+
+type Box a = | Box of a
+type Dot = | Dot
+
+impl Pick for Dot = {
+  fn size(d) = 4
+  fn keep(d, x) = x
+}
+
+impl Pick for Box(a) = {
+  fn size(b) = match b with | Box(x) => 1 end
+  fn keep(b, x) = x
+}
+
+impl Show for Dot = {
+  fn show(d) = "dot"
+}
+
+(* `size` is an Int, whichever impl it came from, so it equals itself. *)
+fn self(d : Dot) : Int =
+  let n = size(d) in
+  if n == n then n else 1 / 0
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(self(Dot))) in
+  let io = print(io, int_to_string(size(Box("x")))) in
+  let io = print(io, int_to_string(keep(Dot, 7))) in
+  let io = print(io, keep(Box(1), "kept")) in
+  print(io, show(Dot))

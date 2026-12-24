@@ -1,0 +1,30 @@
+(* 79 (unsafe) — A COMPARISON SAYS NO MORE THAN THE PROMISE DOES.
+
+   `size` may return 0, so `size(s) > 0` can be false and `n`, when `size(s) == n`, can
+   be 0.  Both divide by zero for the empty string. *)
+
+module ComparedUnsafe
+
+fn size(s : String) : {v : Int | v >= 0} = string_length(s) * 2
+
+fn floor0(n : Int) : {v : Int | v >= 0} = if n > 0 then n else 0
+
+fn direct(s : String) : Int = if size(s) > 0 then 1 else 12 / 0
+
+fn named(s : String) : Int =
+  let ok = size(s) >= 0 in
+  if ok then 2 else 12 / 0
+
+fn both(s : String, n : Int) : Int =
+  if not (size(s) < 0 or floor0(n * n) < 0) then 3 else 12 / 0
+
+fn equal(s : String, n : Int) : Int = if size(s) == n then 12 / (n + 0) else 4
+
+fn chosen(s : String) : Int = 12 / (if size(s) >= 0 then 6 else 0)
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(direct("ab"))) in
+  let io = print(io, int_to_string(named(""))) in
+  let io = print(io, int_to_string(both("ab", 5))) in
+  let io = print(io, int_to_string(equal("ab", 4))) in
+  print(io, int_to_string(chosen("")))

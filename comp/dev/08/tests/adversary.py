@@ -746,6 +746,37 @@ class Gen:
             "",
         ]
 
+    def two_calls(self) -> tuple[str, str]:
+        """One local function called twice (prove/84), as bindings of `c1` and `c2`, and
+        a divisor made of both results: zero half the time, one the other half.
+
+        Each body computes something on the way, which gets a name in the checker.  Were
+        it the same name for both calls, it would have two values, and the zero would be
+        proved not to be one."""
+        rng = self.rng
+        k, u = rng.randint(1, 4), rng.randint(-3, 3)
+        v = u + rng.randint(1, 4)
+        # Every one of these computes `q + k`.
+        body = rng.choice([
+            f"(let w = q + {k} in w)",
+            f"(let w = q in let z = w + {k} in z)",
+            f"(if q > 100 then q + {k} else (let w = q + {k} in w))",
+        ])
+        way = rng.choice(["plain", "curried", "nested", "chosen"])
+        if way == "plain":
+            fun, call = f"fn (q : Int) => {body}", "f2"
+        elif way == "curried":
+            fun, call = f"(fn (o : Int, q : Int) => {body})(0)", "f2"
+        elif way == "nested":
+            fun, call = f"fn (o : Int) => fn (q : Int) => {body}", "f2(0)"
+        else:
+            fun = f"if x > 0 then fn (q : Int) => {body} else fn (q : Int) => {body}"
+            call = "f2"
+        lit = lambda n: str(n) if n >= 0 else f"(0 - {-n})"
+        return (f"let f2 = {fun} in\n  let c1 = {call}({lit(u)}) in\n  "
+                f"let c2 = {call}({lit(v)}) in\n  ",
+                f"(c2 - c1 - {v - u - rng.randint(0, 1)})")
+
     def program(self, idx: int) -> str:
         rng = self.rng
         self.has_impl = rng.random() < 0.4
@@ -755,6 +786,7 @@ class Gen:
         self.has_abs          = rng.random() < 0.35
         self.has_minpos       = rng.random() < 0.35
         self.has_floatbox     = rng.random() < 0.30
+        self.has_two_calls    = rng.random() < 0.30
         self.has_nested       = rng.random() < 0.30
         self.has_bst          = rng.random() < 0.30
         # When a bst is emitted, half the time it is the DESTRUCTING single-match one
@@ -903,7 +935,13 @@ class Gen:
             a = rng.choice(["1", "2", "5", "x"])
             b = rng.choice(["3", "7", "1", "y"])
             pre = pre + f"let mp = minpos({a}, {b}) in\n  "
+        if self.has_two_calls:
+            calls, zero_or_one = self.two_calls()
+            body_env = body_env + ["c1", "c2"]
+            pre = calls + pre
         body = self.expr(body_env, 3)
+        if self.has_two_calls:
+            body = f"({body} / {zero_or_one})"
         if self.has_measure and rng.random() < 0.6:
             # Force the shape the rung is about rather than hoping for it: now the
             # program's fate hangs on the measure's declared result and nothing else.

@@ -1,0 +1,12 @@
+(* 69 (unsafe) — AN IMPL THAT IS ONLY FOR SOME OF THEM.
+
+   The impl is found by the name `List`, whatever is in the list.  This one takes what is
+   in it to be a string. *)
+
+module BareimplUnsafe
+
+impl Show for List = {
+  fn show(xs) = match xs with | Nil => "" | Cons(x, _) => x + "" end
+}
+
+fn main(io : IO) : IO = print(io, show(Cons(1, Nil)))

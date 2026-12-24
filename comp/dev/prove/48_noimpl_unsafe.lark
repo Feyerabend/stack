@@ -1,0 +1,29 @@
+(* 48 — the mutant.  `twice` is given a Bar, and there is no impl for Bar.
+
+   Each division is in order, and still the program cannot run: when `twice` gets to
+   `count` there is no code for it.  The fault is not in `twice`, but where it is used. *)
+
+module NoImplUnsafe
+
+trait Count a = {
+  fn count : a -> Int
+}
+
+type Dot = | Dot
+
+type Bar = | Bar of Int
+
+impl Count for Dot = {
+  fn count(d) = 5
+}
+
+fn twice(x : a) : Int = count(x) + count(x)
+
+fn share(n : {v : Int | v > 0}) : Int = 100 / n
+
+fn use(b : Bar) : Int =
+  let n = twice(b) in
+  if n > 0 then share(n) else 0
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(use(Bar(3))))

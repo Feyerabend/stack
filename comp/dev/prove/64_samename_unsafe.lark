@@ -1,0 +1,12 @@
+(* 64 (unsafe) — TWO MODULES, ONE NAME.
+
+   `stock.lark` has an `atleast` too, which promises more than 0.  The one that is called
+   here is this one, which promises nothing. *)
+
+module SamenameUnsafe
+
+import Stock exposing (share)
+
+fn atleast(n : Int) : Int = n
+
+fn main(io : IO) : IO = print(io, int_to_string(share(12, atleast(0))))

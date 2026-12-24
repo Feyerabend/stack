@@ -1,0 +1,15 @@
+(* 62 (safe) — A CONTRACT IS READ ACROSS AN IMPORT, AND KEPT.
+
+   Every call below owes what a declaration in `stock.lark` demands, and every proof
+   uses what another one there promises: a function's result, a measure, and the
+   signature of a trait method. *)
+
+module ImportSafe
+
+import Stock
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(share(12, 4))) in
+  let io = print(io, int_to_string(share(12, atleast(0 - 3)))) in
+  let io = print(io, int_to_string(top(Crate(7, Empty)))) in
+  print(io, int_to_string(split(Crate(9, Empty), 3)))

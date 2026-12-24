@@ -1,0 +1,45 @@
+(* 60 — one method, many impls, and never two for the same type.
+
+   The machine finds an impl by the method's name and the name of the argument's type.
+   Two traits may both have an impl for a type, as long as their methods differ.  An impl
+   of Copy has no methods, so it does no harm to say it twice. *)
+
+module TwoImplSafe
+
+trait Size a = {
+  fn size : a -> Int
+}
+
+trait Rank a = {
+  fn rank : a -> Int
+}
+
+type Box = | Box of Int
+
+impl Copy for Box = {}
+impl Copy for Box = {}
+
+impl Size for Box = {
+  fn size(b) = match b with | Box(n) => n end
+}
+
+impl Rank for Box = {
+  fn rank(b) = size(b) + 100
+}
+
+let early : Int = size(Box(3))
+
+impl Size for Int = {
+  fn size(n) = n * 2
+}
+
+impl Size for (Int, Int) = {
+  fn size(p) = match p with | (x, y) => size(x) + size(y) end
+}
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(early)) in
+  let io = print(io, int_to_string(size(Box(3)))) in
+  let io = print(io, int_to_string(rank(Box(3)))) in
+  let io = print(io, int_to_string(size(4))) in
+  print(io, int_to_string(size((4, 5))))

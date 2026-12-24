@@ -1,0 +1,10 @@
+(* 59 — the mutant.  The `show` in the value of the let is not the one the let makes:
+   that name begins after `in`. *)
+
+module OwnShowUnsafe
+
+type Coin = | Coin of Int
+
+fn main(io : IO) : IO =
+  let show = show(Coin(5)) in
+  print(io, show)

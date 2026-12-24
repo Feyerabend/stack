@@ -1,0 +1,54 @@
+(* 39 — a function that has been somewhere.
+
+   `div` asks for a divisor that is not zero.  It still asks when an `if` or a `match`
+   picked it, and when it was picked inside a pair.  A type variable or a constructor's
+   field cannot say what a function asks for, so only a function that asks for nothing
+   may go through one. *)
+
+module ChosenSafe
+
+type Box a = | Box of a
+
+fn div(a : Int, b : {v : Int | v != 0}) : Int = a / b
+fn add(a : Int, b : Int) : Int = a + b
+fn up(a : Int, b : Int) : {v : Int | v > b} = if a > 0 then b + a else b + 1
+fn same(x : a) : a = x
+
+(* The caller knows which one it is, and may use it. *)
+fn branch(s : Int) : Int =
+  let g = if s > 0 then div(100) else add(1) in
+  if s > 0 then g(s) else g(0)
+
+fn arm(s : Int) : Int =
+  let g = match s with
+    | 0 => div(10)
+    | 1 => add(1)
+    | _ => div(20)
+  end in
+  g(5)
+
+fn pair(s : Int) : Int =
+  match (if s > 0 then (div(12), 1) else (div(24), 2)) with
+  | (g, n) => g(3) + n
+  end
+
+(* What both promise is still promised. *)
+fn result(s : Int) : {v : Int | v > 4} =
+  let g = if s > 0 then up(1) else up(2) in
+  g(4)
+
+fn through(s : Int) : Int = same(add(s))(0)
+
+fn field(s : Int) : Int =
+  match Box(add(s)) with
+  | Box(g) => g(0)
+  end
+
+fn main(io : IO) : IO =
+  let io = print(io, int_to_string(branch(4))) in
+  let io = print(io, int_to_string(branch(0))) in
+  let io = print(io, int_to_string(arm(7))) in
+  let io = print(io, int_to_string(pair(0))) in
+  let io = print(io, int_to_string(result(1))) in
+  let io = print(io, int_to_string(through(6))) in
+  print(io, int_to_string(field(8)))

@@ -1,0 +1,61 @@
+(* 84 — the mutant.  Every function below divides by zero.
+
+   Each calls one local function twice.  If the two calls shared a name for what they
+   compute on the way, it would have two values, and from that anything follows. *)
+
+module TwocallsUnsafe
+
+type P = | P of Int, Int
+
+fn up(n : Int) : {v : Int | v > n} = n + 1
+
+fn local(n : Int) : Int =
+  let h = fn (x : Int) => let y = x + 1 in y in
+  let a = h(1) in
+  let b = h(2) in
+  100 / n
+
+fn promised(n : Int) : Int =
+  let h = fn (x : Int) => let y = up(x) in y in
+  let a = h(1) in
+  let b = h(5) in
+  if a == b then 0 else 100 / n
+
+fn picked(n : Int) : Int =
+  let h = fn (x : Int) => up(if x > 1 then x else 0) in
+  let a = h(1) in
+  let b = h(2) in
+  if a == b then 0 else 100 / n
+
+fn taken(n : Int) : Int =
+  let h = fn (x : Int) => match P(x, x + 1) with | P(p, q) => (p, q) end in
+  match h(1) with
+  | (a, b) => match h(2) with
+    | (c, d) => if a == c then 0 else 100 / n
+    end
+  end
+
+fn nested(n : Int) : Int =
+  let h = fn (x : Int) => fn (z : Int) => let y = x + z in y in
+  let g = h(1) in
+  let a = g(1) in
+  let b = g(2) in
+  100 / n
+
+fn curried(n : Int) : Int =
+  let h = fn (x : Int, z : Int) => let y = x + z in y in
+  let g = h(1) in
+  let a = g(1) in
+  let b = g(2) in
+  100 / n
+
+fn chosen(n : Int) : Int =
+  let h = if n > 0 then fn (x : Int) => let y = x + 1 in y
+          else fn (x : Int) => let y = x + 2 in y in
+  let a = h(1) in
+  let b = h(2) in
+  100 / n
+
+fn main(io : IO) : IO =
+  print(io, int_to_string(local(0) + promised(0) + picked(0) + taken(0) + nested(0)
+                          + curried(0) + chosen(0)))
