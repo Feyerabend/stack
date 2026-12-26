@@ -91,3 +91,10 @@ here they are worked out in practice. Finally, affine and refinement
 types make their entrance in relation to proofs, and the last chapter
 proves theorems about Lark programs. The checker behind them is itself proved
 correct, in Lean, in [comp/proof](./comp/proof). Everything lives in [comp](./comp).
+
+### Proved, in the repository `proof`
+
+[*What the Program Does*](https://github.com/Feyerabend/proof) is another free book,
+with a repository of its own. It takes Lark and the proof kernel lcore from this
+one, and five other small languages, and proves in Lean what their compilers,
+checkers and machines can be trusted to do.
